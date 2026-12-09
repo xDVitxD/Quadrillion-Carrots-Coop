@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <Version>1.0.2</Version>
+    <Product>Quadrillion Carrots Coop</Product>
+    <LangVersion>10.0</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <GameDir Condition="'$(GameDir)' == ''">$(MSBuildProjectDirectory)\..</GameDir>
+    <BepInExDir>$(GameDir)\BepInEx</BepInExDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Remove="tools\**\*.cs" />
+    <Reference Include="BepInEx.Core;BepInEx.Unity.IL2CPP;Il2CppInterop.Runtime;0Harmony" Private="false">
+      <HintPath>$(BepInExDir)\core\%(Identity).dll</HintPath>
+    </Reference>
+    <Reference Include="Assembly-CSharp;Il2Cppmscorlib;Unity.Collections;UnityEngine.MathematicsModule;UnityEngine.IMGUIModule;UnityEngine.PhysicsModule;UnityEngine.AIModule;UnityEngine.TerrainModule;UnityEngine.ParticleSystemModule;UnityEngine.AnimationModule" Private="false">
+      <HintPath>$(BepInExDir)\interop\%(Identity).dll</HintPath>
+    </Reference>
+    <!-- CoreModule exposes Unity's own NullableAttribute types, which collide with the .NET compiler's. -->
+    <Reference Include="UnityEngine.CoreModule" Aliases="UnityCore" Private="false">
+      <HintPath>$(BepInExDir)\interop\UnityEngine.CoreModule.dll</HintPath>
+    </Reference>
+    <Reference Include="ECM2" Private="false">
+      <HintPath>$(BepInExDir)\interop\ECM2.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+
+  <Target Name="RequireGameInterop" BeforeTargets="ResolveReferences">
+    <Error Condition="!Exists('$(BepInExDir)\interop\Assembly-CSharp.dll')"
+           Text="Game interop assemblies are missing. Run Install.ps1 or specify -p:GameDir=... with a prepared game folder." />
+  </Target>
+</Project>

@@ -1,0 +1,605 @@
+using System.Buffers.Binary;
+using System.Diagnostics.CodeAnalysis;
+using System.Numerics;
+
+namespace QuadrillionCarrotsCoop;
+
+internal enum WorldAction : byte
+{
+    None, Gate, Station, BuyStation, UseTool, TakeTool, BuyTool, ActivateStone, BuyTeleport,
+    TakeBox, DropBox, SellBox, BuyRobot, CarryRobot, PlaceRobot, TakeKey, ClaimFieldKey, ActivateChainStone, TakeLooseRoot, TakeMandragora,
+    BuyUpgrade
+}
+
+internal readonly record struct WorldOrder(int Sequence, int Farm, WorldAction Action, int Target, BedPosition Point = default, int Level = 0)
+{
+    public bool IsValid => Sequence > 0 && Farm > 0 && (Action == WorldAction.BuyUpgrade
+        ? Target is >= 0 and < SharedWorldPacket.MaxUpgrades && Level is >= 0 and < ushort.MaxValue && Point == default
+        : Level == 0 && Action is >= WorldAction.Gate and <= WorldAction.TakeMandragora &&
+        (Action is WorldAction.TakeBox or WorldAction.DropBox or WorldAction.BuyRobot or WorldAction.CarryRobot or WorldAction.PlaceRobot or
+              WorldAction.TakeKey or WorldAction.TakeLooseRoot or WorldAction.TakeMandragora
+             ? Target > 0 : Target is >= 0 and < SharedWorldPacket.MaxTargets) &&
+        (Action is WorldAction.UseTool or WorldAction.PlaceRobot ? Point.IsValid : Point == default));
+}
+
+internal readonly record struct WorldReceipt(int Sequence, bool Accepted, int Quantity = 0);
+internal readonly record struct RootPageId(byte Manager, int Index)
+{
+    public const int Bits = 4096;
+    public const int Words = Bits / 64;
+    public bool IsValid => Manager < SharedWorldPacket.MaxManagers && Index is >= 0 and <= int.MaxValue / Bits;
+}
+internal sealed record RootPage(RootPageId Id, ulong[] Words);
+internal sealed record WorldQuery(Guid Catalog, RootPageId[] Pages);
+internal readonly record struct SpecialProgress(ulong Stones, ulong TeleportPurchases, ulong GreatGates, ulong Zones,
+    ulong FieldKeys = 0, ulong AvailableFieldKeys = 0, ulong ChainStones = 0);
+internal readonly record struct TeleportOffering(byte Target, int Count);
+internal enum FarmActorKind : byte { Box = 1, Robot, Key, Beacon, Mandragora, Grenade, Boomerang, Plane }
+[Flags]
+internal enum FarmActorState : byte { Carried = 1, Purchased = 2, Sleeping = 4, Dead = 8 }
+internal readonly record struct FarmActor(int Id, FarmActorKind Kind, byte Type, FarmActorState State, int Owner, int Quantity,
+    BedPosition Position, Quaternion Rotation)
+{
+    public bool IsValid => Id > 0 && Owner >= 0 && Quantity >= 0 && Position.IsValid && Rotation.LengthSquared() is >= 0.98f and <= 1.02f &&
+        (Owner == 0 || State.HasFlag(FarmActorState.Carried)) && Kind switch
+        {
+            FarmActorKind.Box => Type == 0 && (State & ~FarmActorState.Carried) == 0,
+            FarmActorKind.Robot => Type <= 2 && (State & ~(FarmActorState.Carried | FarmActorState.Purchased | FarmActorState.Sleeping)) == 0,
+            FarmActorKind.Key or FarmActorKind.Beacon or FarmActorKind.Boomerang or FarmActorKind.Plane =>
+                Type == 0 && State == 0 && Owner == 0 && Quantity == 0,
+            FarmActorKind.Grenade => Type <= 1 && State == 0 && Owner == 0 && Quantity == 0,
+            FarmActorKind.Mandragora => Type == 0 && (State & ~(FarmActorState.Sleeping | FarmActorState.Dead)) == 0 && Owner == 0 && Quantity == 0,
+            _ => false
+        };
+}
+
+internal readonly record struct LooseRoot(int Id, byte Manager, BedPosition Position, Quaternion Rotation, float Scale)
+{
+    public bool IsValid => Id > 0 && Manager < SharedWorldPacket.MaxManagers && Position.IsValid &&
+        Rotation.LengthSquared() is >= 0.98f and <= 1.02f && Scale is > 0 and <= 16;
+}
+
+internal readonly record struct RootHealth(byte Manager, int Id, float Fraction)
+{
+    public bool IsValid => Manager < SharedWorldPacket.MaxManagers && Id >= 0 && Fraction is > 0f and < 1f;
+}
+
+internal sealed record WorldProjection(Guid Catalog, ulong Gates, ulong Stations, ulong Tools, ulong Teleports, RootPage[] Pages,
+    SpecialProgress Special = default, FarmActor[]? Actors = null, LooseRoot[]? LooseRoots = null, TeleportOffering[]? Offerings = null)
+{
+    public RootHealth[]? RootHealth { get; init; }
+}
+
+internal enum TeamWorldMode : byte { Compatibility, Loading, Unavailable, Active }
+internal readonly record struct TeamWorld(TeamWorldMode Mode, Guid Catalog = default, Guid Upgrades = default)
+{
+    public bool IsValid => Mode is >= TeamWorldMode.Compatibility and <= TeamWorldMode.Active && (Mode == TeamWorldMode.Active
+        ? Catalog != Guid.Empty && Upgrades != Guid.Empty : Catalog == Guid.Empty && Upgrades == Guid.Empty);
+}
+internal sealed record TeamProgress(int Keys, int Mandragoras, int UltimatePoints, byte UpgradeRequirements, ushort[] Levels);
+internal readonly record struct RootPickup(LooseRoot Root, BedPosition Destination, float Duration)
+{
+    public bool IsValid => Root.IsValid && Destination.IsValid && Duration is >= 0.2f and <= 1.5f;
+}
+
+internal enum FeedbackKind : byte { Action = 1, Coins }
+internal readonly record struct FarmFeedback(int Id, int Player, int Scene, FeedbackKind Kind, BedPosition Position)
+{
+    public bool IsValid => Id > 0 && Player >= 0 && Scene >= 0 && Kind is FeedbackKind.Action or FeedbackKind.Coins && Position.IsValid;
+}
+
+internal static class SharedWorldPacket
+{
+    public const int MaxManagers = 16;
+    public const int MaxPages = 12;
+    public const int MaxTargets = 64;
+    public const int MaxActors = 64;
+    public const int MaxLooseRoots = 96;
+    public const int MaxUpgrades = 256;
+    public const int MaxPickups = 48;
+    public const int MaxFeedback = 48;
+    public const int MaxDamagedRoots = 128;
+    private const int LegacySize = sizeof(ushort);
+    private const int OrderSize = 3 * sizeof(int) + 1 + PresencePacket.PositionSize;
+    private const int ReceiptSize = 2 * sizeof(int) + 1;
+    private const int OrderTargetOffset = 2 * sizeof(int) + 1;
+    private const int PageIdSize = 1 + sizeof(int);
+    private const int QuerySize = 16 + 1;
+    private const int ProjectionSize = 16 + 11 * sizeof(ulong) + 4;
+    private const int PageHeaderSize = PageIdSize + sizeof(ulong);
+    private const int RotationSize = 4 * sizeof(float);
+    private const int ActorSize = 3 + 3 * sizeof(int) + PresencePacket.PositionSize + RotationSize;
+    private const int LooseRootHeaderSize = sizeof(int) + 1;
+    private const int LooseRootSize = LooseRootHeaderSize + PresencePacket.PositionSize + RotationSize + sizeof(float);
+    private const int OfferingSize = 1 + sizeof(int);
+    private const int TeamHeaderSize = sizeof(ushort) + 1 + 16 + 16;
+    private const int ProgressSize = 3 * sizeof(int) + 2 + sizeof(ushort);
+    private const int PickupSize = LooseRootSize + PresencePacket.PositionSize + sizeof(float);
+    private const int FeedbackSize = 3 * sizeof(int) + sizeof(byte) + PresencePacket.PositionSize;
+    private const int RootHealthSize = sizeof(byte) + sizeof(int) + sizeof(float);
+    public const int MaxProjectionSize = ProjectionSize + MaxPages * (PageHeaderSize + RootPageId.Bits / 8) +
+        MaxActors * ActorSize + MaxLooseRoots * LooseRootSize + MaxTargets * OfferingSize;
+    public const int HostEnvelopeSize = LegacySize + ReceiptSize;
+    public const int MaxTeamSize = TeamHeaderSize + ProgressSize + MaxUpgrades * sizeof(ushort) + MaxPickups * PickupSize;
+    public const int MaxFeedbackSize = 1 + MaxFeedback * FeedbackSize;
+    public const int MaxRootHealthSize = 1 + MaxDamagedRoots * RootHealthSize;
+
+    public static byte[] WriteFeedback(byte[] snapshot, FarmFeedback[] events)
+    {
+        var offset = 1 + events.Length * FeedbackSize;
+        var packet = new byte[offset + snapshot.Length];
+        packet[0] = (byte)events.Length;
+        var data = packet.AsSpan(1, offset - 1);
+        foreach (var effect in events)
+        {
+            BinaryPrimitives.WriteInt32LittleEndian(data, effect.Id);
+            BinaryPrimitives.WriteInt32LittleEndian(data[sizeof(int)..], effect.Player);
+            BinaryPrimitives.WriteInt32LittleEndian(data[(2 * sizeof(int))..], effect.Scene);
+            data[3 * sizeof(int)] = (byte)effect.Kind;
+            PresencePacket.WritePosition(data[(3 * sizeof(int) + 1)..], effect.Position);
+            data = data[FeedbackSize..];
+        }
+        snapshot.CopyTo(packet, offset);
+        return packet;
+    }
+
+    public static bool ReadFeedback(ref ReadOnlySpan<byte> packet, out FarmFeedback[] events)
+    {
+        events = Array.Empty<FarmFeedback>();
+        if (packet.IsEmpty || packet[0] > MaxFeedback || packet.Length < 1 + packet[0] * FeedbackSize)
+            return false;
+
+        var count = packet[0];
+        if (count > 0)
+            events = new FarmFeedback[count];
+        packet = packet[1..];
+        var previousId = 0;
+        for (var index = 0; index < count; index++)
+        {
+            var effect = new FarmFeedback(BinaryPrimitives.ReadInt32LittleEndian(packet),
+                BinaryPrimitives.ReadInt32LittleEndian(packet[sizeof(int)..]), BinaryPrimitives.ReadInt32LittleEndian(packet[(2 * sizeof(int))..]),
+                (FeedbackKind)packet[3 * sizeof(int)], PresencePacket.ReadPosition(packet[(3 * sizeof(int) + 1)..]));
+            if (!effect.IsValid || effect.Id <= previousId)
+                return false;
+            events[index] = effect;
+            previousId = effect.Id;
+            packet = packet[FeedbackSize..];
+        }
+        return true;
+    }
+
+    public static byte[] WriteGuest(byte[] presence, WorldQuery? query, WorldOrder order)
+    {
+        var count = query?.Pages.Length ?? 0;
+        var packet = new byte[LegacySize + presence.Length + OrderSize + (query == null ? 0 : QuerySize + count * PageIdSize)];
+        var data = WriteLegacy(packet, presence);
+        BinaryPrimitives.WriteInt32LittleEndian(data, order.Sequence);
+        BinaryPrimitives.WriteInt32LittleEndian(data[sizeof(int)..], order.Farm);
+        data[2 * sizeof(int)] = (byte)order.Action;
+        BinaryPrimitives.WriteInt32LittleEndian(data[OrderTargetOffset..], order.Target);
+        var point = data[(OrderTargetOffset + sizeof(int))..];
+        if (order.Action == WorldAction.BuyUpgrade)
+            BinaryPrimitives.WriteInt32LittleEndian(point, order.Level);
+        else
+            PresencePacket.WritePosition(point, order.Point);
+        if (query != null)
+        {
+            data = data[OrderSize..];
+            query.Catalog.TryWriteBytes(data);
+            data[16] = (byte)count;
+            data = data[QuerySize..];
+            foreach (var page in query.Pages)
+            {
+                WritePageId(data, page);
+                data = data[PageIdSize..];
+            }
+        }
+        return packet;
+    }
+
+    public static bool ReadGuest(ReadOnlySpan<byte> packet, out ReadOnlySpan<byte> presence, out WorldQuery? query, out WorldOrder order,
+        bool personalWorld = false)
+    {
+        query = null;
+        order = default;
+        if (!ReadLegacy(ref packet, out presence) || packet.Length < OrderSize)
+            return false;
+        var action = (WorldAction)packet[2 * sizeof(int)];
+        var point = packet[(OrderTargetOffset + sizeof(int))..OrderSize];
+        if (action == WorldAction.BuyUpgrade && (!personalWorld || BinaryPrimitives.ReadInt64LittleEndian(point[sizeof(int)..]) != 0))
+            return false;
+        order = new WorldOrder(BinaryPrimitives.ReadInt32LittleEndian(packet), BinaryPrimitives.ReadInt32LittleEndian(packet[sizeof(int)..]),
+            action, BinaryPrimitives.ReadInt32LittleEndian(packet[OrderTargetOffset..]),
+            action == WorldAction.BuyUpgrade ? default : PresencePacket.ReadPosition(point),
+            action == WorldAction.BuyUpgrade ? BinaryPrimitives.ReadInt32LittleEndian(point) : 0);
+        if (order != default && !order.IsValid)
+            return false;
+
+        packet = packet[OrderSize..];
+        if (packet.IsEmpty)
+            return true;
+        if (packet.Length < QuerySize)
+            return false;
+        var catalog = new Guid(packet[..16]);
+        var count = packet[16];
+        packet = packet[QuerySize..];
+        if (catalog == Guid.Empty || count > MaxPages || packet.Length != count * PageIdSize)
+            return false;
+        var pages = new RootPageId[count];
+        for (var index = 0; index < pages.Length; index++, packet = packet[PageIdSize..])
+        {
+            var id = ReadPageId(packet);
+            if (!id.IsValid || Array.IndexOf(pages, id, 0, index) >= 0)
+                return false;
+            pages[index] = id;
+        }
+        query = new WorldQuery(catalog, pages);
+        return true;
+    }
+
+    public static byte[] WriteHost(byte[] presence, WorldProjection? projection, WorldReceipt receipt)
+    {
+        var health = projection?.RootHealth;
+        var size = projection == null ? 0 : ProjectionSize + projection.Pages.Sum(page =>
+            PageHeaderSize + sizeof(ulong) * page.Words.Count(word => word != 0)) + (projection.Actors?.Length ?? 0) * ActorSize +
+            (projection.LooseRoots?.Length ?? 0) * LooseRootSize + (projection.Offerings?.Length ?? 0) * OfferingSize +
+            (health == null ? 0 : 1 + health.Length * RootHealthSize);
+        var packet = new byte[LegacySize + presence.Length + ReceiptSize + size];
+        var data = WriteLegacy(packet, presence);
+        BinaryPrimitives.WriteInt32LittleEndian(data, receipt.Sequence);
+        data[sizeof(int)] = receipt.Accepted ? (byte)1 : (byte)0;
+        BinaryPrimitives.WriteInt32LittleEndian(data[(sizeof(int) + 1)..], receipt.Quantity);
+        if (projection == null)
+            return packet;
+
+        data = data[ReceiptSize..];
+        projection.Catalog.TryWriteBytes(data);
+        BinaryPrimitives.WriteUInt64LittleEndian(data[16..], projection.Gates);
+        BinaryPrimitives.WriteUInt64LittleEndian(data[24..], projection.Stations);
+        BinaryPrimitives.WriteUInt64LittleEndian(data[32..], projection.Tools);
+        BinaryPrimitives.WriteUInt64LittleEndian(data[40..], projection.Teleports);
+        BinaryPrimitives.WriteUInt64LittleEndian(data[48..], projection.Special.Stones);
+        BinaryPrimitives.WriteUInt64LittleEndian(data[56..], projection.Special.TeleportPurchases);
+        BinaryPrimitives.WriteUInt64LittleEndian(data[64..], projection.Special.GreatGates);
+        BinaryPrimitives.WriteUInt64LittleEndian(data[72..], projection.Special.Zones);
+        BinaryPrimitives.WriteUInt64LittleEndian(data[80..], projection.Special.FieldKeys);
+        BinaryPrimitives.WriteUInt64LittleEndian(data[88..], projection.Special.AvailableFieldKeys);
+        BinaryPrimitives.WriteUInt64LittleEndian(data[96..], projection.Special.ChainStones);
+        data[ProjectionSize - 4] = (byte)projection.Pages.Length;
+        data[ProjectionSize - 3] = (byte)(projection.Actors?.Length ?? 0);
+        data[ProjectionSize - 2] = (byte)(projection.LooseRoots?.Length ?? 0);
+        data[ProjectionSize - 1] = (byte)(projection.Offerings?.Length ?? 0);
+        data = data[ProjectionSize..];
+        foreach (var page in projection.Pages)
+        {
+            WritePageId(data, page.Id);
+            ulong mask = 0;
+            var words = data[PageHeaderSize..];
+            for (var index = 0; index < page.Words.Length; index++)
+            {
+                if (page.Words[index] == 0)
+                    continue;
+                mask |= 1UL << index;
+                BinaryPrimitives.WriteUInt64LittleEndian(words, page.Words[index]);
+                words = words[sizeof(ulong)..];
+            }
+            BinaryPrimitives.WriteUInt64LittleEndian(data[PageIdSize..], mask);
+            data = words;
+        }
+        if (projection.Actors is { } actors)
+        {
+            foreach (var actor in actors)
+            {
+                WriteActor(data, actor);
+                data = data[ActorSize..];
+            }
+        }
+        if (projection.LooseRoots is { } roots)
+        {
+            foreach (var root in roots)
+            {
+                WriteRoot(data, root);
+                data = data[LooseRootSize..];
+            }
+        }
+        if (projection.Offerings is { } offerings)
+        {
+            foreach (var offering in offerings)
+            {
+                data[0] = offering.Target;
+                BinaryPrimitives.WriteInt32LittleEndian(data[1..], offering.Count);
+                data = data[OfferingSize..];
+            }
+        }
+        if (health != null)
+        {
+            data[0] = (byte)health.Length;
+            data = data[1..];
+            foreach (var root in health)
+            {
+                data[0] = root.Manager;
+                BinaryPrimitives.WriteInt32LittleEndian(data[1..], root.Id);
+                BinaryPrimitives.WriteSingleLittleEndian(data[(1 + sizeof(int))..], root.Fraction);
+                data = data[RootHealthSize..];
+            }
+        }
+        return packet;
+    }
+
+    public static bool ReadHost(ReadOnlySpan<byte> packet, out ReadOnlySpan<byte> presence, out WorldProjection? projection, out WorldReceipt receipt,
+        bool rootHealth = false)
+    {
+        projection = null;
+        receipt = default;
+        if (!ReadLegacy(ref packet, out presence) || packet.Length < ReceiptSize)
+            return false;
+        var sequence = BinaryPrimitives.ReadInt32LittleEndian(packet);
+        var accepted = packet[sizeof(int)];
+        var quantity = BinaryPrimitives.ReadInt32LittleEndian(packet[(sizeof(int) + 1)..]);
+        if (sequence < 0 || accepted > 1 || (sequence == 0 && accepted != 0) || quantity < 0 || (accepted == 0 && quantity != 0))
+            return false;
+        receipt = new WorldReceipt(sequence, accepted == 1, quantity);
+        packet = packet[ReceiptSize..];
+        if (packet.IsEmpty)
+            return true;
+        if (packet.Length < ProjectionSize || packet.Length > MaxProjectionSize + (rootHealth ? MaxRootHealthSize : 0))
+            return false;
+        var catalog = new Guid(packet[..16]);
+        var count = packet[ProjectionSize - 4];
+        var actorCount = packet[ProjectionSize - 3];
+        var looseCount = packet[ProjectionSize - 2];
+        var offeringCount = packet[ProjectionSize - 1];
+        if (catalog == Guid.Empty || count > MaxPages || actorCount > MaxActors || looseCount > MaxLooseRoots || offeringCount > MaxTargets)
+            return false;
+        var data = packet[ProjectionSize..];
+        var pages = new RootPage[count];
+        for (var index = 0; index < pages.Length; index++)
+        {
+            if (!ReadPage(ref data, out var page) || pages.Take(index).Any(previous => previous.Id == page.Id))
+                return false;
+            pages[index] = page;
+        }
+        var size = actorCount * ActorSize + looseCount * LooseRootSize + offeringCount * OfferingSize;
+        if (data.Length < size || (!rootHealth && data.Length != size))
+            return false;
+        var actors = new FarmActor[actorCount];
+        var actorIds = new HashSet<int>();
+        for (var index = 0; index < actors.Length; index++, data = data[ActorSize..])
+        {
+            var actor = ReadActor(data);
+            if (!actor.IsValid || !actorIds.Add(actor.Id))
+                return false;
+            actors[index] = actor;
+        }
+        var roots = new LooseRoot[looseCount];
+        var rootIds = new HashSet<int>();
+        for (var index = 0; index < roots.Length; index++, data = data[LooseRootSize..])
+        {
+            var root = ReadRoot(data);
+            if (!root.IsValid || !rootIds.Add(root.Id))
+                return false;
+            roots[index] = root;
+        }
+        var special = new SpecialProgress(BinaryPrimitives.ReadUInt64LittleEndian(packet[48..]), BinaryPrimitives.ReadUInt64LittleEndian(packet[56..]),
+            BinaryPrimitives.ReadUInt64LittleEndian(packet[64..]), BinaryPrimitives.ReadUInt64LittleEndian(packet[72..]),
+            BinaryPrimitives.ReadUInt64LittleEndian(packet[80..]), BinaryPrimitives.ReadUInt64LittleEndian(packet[88..]),
+            BinaryPrimitives.ReadUInt64LittleEndian(packet[96..]));
+        var offerings = new TeleportOffering[offeringCount];
+        var usedTargets = special.TeleportPurchases;
+        for (var index = 0; index < offerings.Length; index++, data = data[OfferingSize..])
+        {
+            var target = data[0];
+            var paid = BinaryPrimitives.ReadInt32LittleEndian(data[1..]);
+            var bit = 1UL << target;
+            if (target >= MaxTargets || paid <= 0 || (usedTargets & bit) != 0)
+                return false;
+            usedTargets |= bit;
+            offerings[index] = new TeleportOffering(target, paid);
+        }
+        RootHealth[]? health = null;
+        if (rootHealth && !ReadRootHealth(data, out health))
+            return false;
+
+        projection = new WorldProjection(catalog, BinaryPrimitives.ReadUInt64LittleEndian(packet[16..]),
+            BinaryPrimitives.ReadUInt64LittleEndian(packet[24..]), BinaryPrimitives.ReadUInt64LittleEndian(packet[32..]),
+            BinaryPrimitives.ReadUInt64LittleEndian(packet[40..]), pages, special, actors, roots, offerings) { RootHealth = health };
+        return true;
+    }
+
+    private static bool ReadRootHealth(ReadOnlySpan<byte> data, out RootHealth[] health)
+    {
+        health = Array.Empty<RootHealth>();
+        if (data.IsEmpty || data[0] > MaxDamagedRoots || data.Length != 1 + data[0] * RootHealthSize)
+            return false;
+        if (data[0] == 0)
+            return true;
+
+        health = new RootHealth[data[0]];
+        data = data[1..];
+        var ids = new HashSet<(byte Manager, int Id)>();
+        for (var index = 0; index < health.Length; index++, data = data[RootHealthSize..])
+        {
+            var root = new RootHealth(data[0], BinaryPrimitives.ReadInt32LittleEndian(data[1..]),
+                BinaryPrimitives.ReadSingleLittleEndian(data[(1 + sizeof(int))..]));
+            if (!root.IsValid || !ids.Add((root.Manager, root.Id)))
+                return false;
+            health[index] = root;
+        }
+        return true;
+    }
+
+    public static byte[] WriteTeam(byte[] shared, TeamWorld world, TeamProgress? progress, RootPickup[] pickups)
+    {
+        var length = progress == null ? 0 : ProgressSize + progress.Levels.Length * sizeof(ushort) + pickups.Length * PickupSize;
+        var packet = new byte[TeamHeaderSize + shared.Length + length];
+        BinaryPrimitives.WriteUInt16LittleEndian(packet, checked((ushort)shared.Length));
+        packet[2] = (byte)world.Mode;
+        world.Catalog.TryWriteBytes(packet.AsSpan(3));
+        world.Upgrades.TryWriteBytes(packet.AsSpan(19));
+        shared.CopyTo(packet, TeamHeaderSize);
+        if (progress == null)
+            return packet;
+
+        var data = packet.AsSpan(TeamHeaderSize + shared.Length);
+        BinaryPrimitives.WriteInt32LittleEndian(data, progress.Keys);
+        BinaryPrimitives.WriteInt32LittleEndian(data[4..], progress.Mandragoras);
+        BinaryPrimitives.WriteInt32LittleEndian(data[8..], progress.UltimatePoints);
+        data[12] = progress.UpgradeRequirements;
+        data[13] = (byte)pickups.Length;
+        BinaryPrimitives.WriteUInt16LittleEndian(data[14..], (ushort)progress.Levels.Length);
+        data = data[ProgressSize..];
+        foreach (var level in progress.Levels)
+        {
+            BinaryPrimitives.WriteUInt16LittleEndian(data, level);
+            data = data[sizeof(ushort)..];
+        }
+        foreach (var pickup in pickups)
+        {
+            WriteRoot(data, pickup.Root);
+            PresencePacket.WritePosition(data[LooseRootSize..], pickup.Destination);
+            BinaryPrimitives.WriteSingleLittleEndian(data[(PickupSize - sizeof(float))..], pickup.Duration);
+            data = data[PickupSize..];
+        }
+        return packet;
+    }
+
+    public static bool ReadTeam(ReadOnlySpan<byte> packet, out ReadOnlySpan<byte> shared, out TeamWorld world,
+        out TeamProgress? progress, out RootPickup[] pickups)
+    {
+        shared = default;
+        world = default;
+        progress = null;
+        pickups = Array.Empty<RootPickup>();
+        if (packet.Length < TeamHeaderSize)
+            return false;
+        var length = BinaryPrimitives.ReadUInt16LittleEndian(packet);
+        world = new TeamWorld((TeamWorldMode)packet[2], new Guid(packet.Slice(3, 16)), new Guid(packet.Slice(19, 16)));
+        if (!world.IsValid || length == 0 || length > packet.Length - TeamHeaderSize)
+            return false;
+        shared = packet.Slice(TeamHeaderSize, length);
+        var data = packet[(TeamHeaderSize + length)..];
+        if (data.IsEmpty)
+            return true;
+        if (world.Mode != TeamWorldMode.Active || data.Length < ProgressSize)
+            return false;
+        var keys = BinaryPrimitives.ReadInt32LittleEndian(data);
+        var mandragoras = BinaryPrimitives.ReadInt32LittleEndian(data[4..]);
+        var points = BinaryPrimitives.ReadInt32LittleEndian(data[8..]);
+        var requirements = data[12];
+        var pickupCount = data[13];
+        var levelCount = BinaryPrimitives.ReadUInt16LittleEndian(data[14..]);
+        data = data[ProgressSize..];
+        if (keys < 0 || mandragoras < 0 || points < 0 || (requirements & ~0b110) != 0 || levelCount > MaxUpgrades ||
+            pickupCount > MaxPickups || data.Length != levelCount * sizeof(ushort) + pickupCount * PickupSize)
+            return false;
+
+        var levels = new ushort[levelCount];
+        for (var index = 0; index < levels.Length; index++, data = data[sizeof(ushort)..])
+            levels[index] = BinaryPrimitives.ReadUInt16LittleEndian(data);
+        pickups = new RootPickup[pickupCount];
+        var ids = new HashSet<int>();
+        for (var index = 0; index < pickups.Length; index++, data = data[PickupSize..])
+        {
+            var pickup = new RootPickup(ReadRoot(data), PresencePacket.ReadPosition(data[LooseRootSize..]),
+                BinaryPrimitives.ReadSingleLittleEndian(data[(PickupSize - sizeof(float))..]));
+            if (!pickup.IsValid || !ids.Add(pickup.Root.Id))
+                return false;
+            pickups[index] = pickup;
+        }
+        progress = new TeamProgress(keys, mandragoras, points, requirements, levels);
+        return true;
+    }
+
+    private static void WriteRoot(Span<byte> data, LooseRoot root)
+    {
+        BinaryPrimitives.WriteInt32LittleEndian(data, root.Id);
+        data[sizeof(int)] = root.Manager;
+        PresencePacket.WritePosition(data[LooseRootHeaderSize..], root.Position);
+        WriteRotation(data[(LooseRootHeaderSize + PresencePacket.PositionSize)..], root.Rotation);
+        BinaryPrimitives.WriteSingleLittleEndian(data[(LooseRootSize - sizeof(float))..], root.Scale);
+    }
+
+    private static LooseRoot ReadRoot(ReadOnlySpan<byte> data) => new(BinaryPrimitives.ReadInt32LittleEndian(data), data[sizeof(int)],
+        PresencePacket.ReadPosition(data[LooseRootHeaderSize..]), ReadRotation(data[(LooseRootHeaderSize + PresencePacket.PositionSize)..]),
+        BinaryPrimitives.ReadSingleLittleEndian(data[(LooseRootSize - sizeof(float))..]));
+
+    private static void WriteActor(Span<byte> data, FarmActor actor)
+    {
+        BinaryPrimitives.WriteInt32LittleEndian(data, actor.Id);
+        data[4] = (byte)actor.Kind;
+        data[5] = actor.Type;
+        data[6] = (byte)actor.State;
+        BinaryPrimitives.WriteInt32LittleEndian(data[7..], actor.Owner);
+        BinaryPrimitives.WriteInt32LittleEndian(data[11..], actor.Quantity);
+        PresencePacket.WritePosition(data[15..], actor.Position);
+        WriteRotation(data[27..], actor.Rotation);
+    }
+
+    private static FarmActor ReadActor(ReadOnlySpan<byte> data) => new(BinaryPrimitives.ReadInt32LittleEndian(data),
+        (FarmActorKind)data[4], data[5], (FarmActorState)data[6], BinaryPrimitives.ReadInt32LittleEndian(data[7..]),
+        BinaryPrimitives.ReadInt32LittleEndian(data[11..]), PresencePacket.ReadPosition(data[15..]), ReadRotation(data[27..]));
+
+    private static void WriteRotation(Span<byte> data, Quaternion rotation)
+    {
+        BinaryPrimitives.WriteSingleLittleEndian(data, rotation.X);
+        BinaryPrimitives.WriteSingleLittleEndian(data[4..], rotation.Y);
+        BinaryPrimitives.WriteSingleLittleEndian(data[8..], rotation.Z);
+        BinaryPrimitives.WriteSingleLittleEndian(data[12..], rotation.W);
+    }
+
+    private static Quaternion ReadRotation(ReadOnlySpan<byte> data) => new(BinaryPrimitives.ReadSingleLittleEndian(data),
+        BinaryPrimitives.ReadSingleLittleEndian(data[4..]), BinaryPrimitives.ReadSingleLittleEndian(data[8..]),
+        BinaryPrimitives.ReadSingleLittleEndian(data[12..]));
+
+    private static Span<byte> WriteLegacy(byte[] packet, byte[] presence)
+    {
+        BinaryPrimitives.WriteUInt16LittleEndian(packet, checked((ushort)presence.Length));
+        presence.CopyTo(packet, LegacySize);
+        return packet.AsSpan(LegacySize + presence.Length);
+    }
+
+    private static bool ReadLegacy(ref ReadOnlySpan<byte> packet, out ReadOnlySpan<byte> presence)
+    {
+        presence = default;
+        if (packet.Length < LegacySize)
+            return false;
+        var length = BinaryPrimitives.ReadUInt16LittleEndian(packet);
+        if (length == 0 || length > packet.Length - LegacySize)
+            return false;
+        presence = packet.Slice(LegacySize, length);
+        packet = packet[(LegacySize + length)..];
+        return true;
+    }
+
+    private static RootPageId ReadPageId(ReadOnlySpan<byte> data) => new(data[0], BinaryPrimitives.ReadInt32LittleEndian(data[1..]));
+
+    private static void WritePageId(Span<byte> data, RootPageId id)
+    {
+        data[0] = id.Manager;
+        BinaryPrimitives.WriteInt32LittleEndian(data[1..], id.Index);
+    }
+
+    private static bool ReadPage(ref ReadOnlySpan<byte> data, [NotNullWhen(true)] out RootPage? page)
+    {
+        page = null;
+        if (data.Length < PageHeaderSize)
+            return false;
+        var id = ReadPageId(data);
+        var mask = BinaryPrimitives.ReadUInt64LittleEndian(data[PageIdSize..]);
+        data = data[PageHeaderSize..];
+        if (!id.IsValid || data.Length < BitOperations.PopCount(mask) * sizeof(ulong))
+            return false;
+        var words = mask == 0 ? Array.Empty<ulong>() : new ulong[RootPageId.Words];
+        while (mask != 0)
+        {
+            var index = BitOperations.TrailingZeroCount(mask);
+            words[index] = BinaryPrimitives.ReadUInt64LittleEndian(data);
+            if (words[index] == 0)
+                return false;
+            data = data[sizeof(ulong)..];
+            mask &= mask - 1;
+        }
+        page = new RootPage(id, words);
+        return true;
+    }
+}
