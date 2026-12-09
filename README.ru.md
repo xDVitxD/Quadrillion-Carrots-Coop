@@ -18,13 +18,6 @@
 
 ## Скриншоты
 
-| Друг на спавне | Друг на поле | Друг за работой |
-| :---: | :---: | :---: |
-| ![Друг на спавне](docs/screenshots/FridendAtSpawn.png) | ![Друг на поле](docs/screenshots/FriendAtField.png) | ![Друг за работой](docs/screenshots/FriendWorking.png) |
-
-
-## Скриншоты
-
 ### Друг на спавне
 ![Друг на спавне](docs/screenshots/FridendAtSpawn.png)
 
