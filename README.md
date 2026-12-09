@@ -12,7 +12,7 @@
 
 | Friend at Spawn | Friend at the Field | Friend Working | 
 | ----- | ----- | ----- | 
-|  |  |  | 
+| ![Friend at Spawn](docs/screenshots/FridendAtSpawn.png) | ![Friend at the Field](docs/screenshots/FriendAtField.png) | ![Friend Working](docs/screenshots/FriendWorking.png) |
 
 ## Key Features
 
