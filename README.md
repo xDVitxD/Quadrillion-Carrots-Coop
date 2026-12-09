@@ -10,9 +10,14 @@
 
 ## Screenshots
 
-| Friend at Spawn | Friend at the Field | Friend Working | 
-| ----- | ----- | ----- | 
-| ![Friend at Spawn](docs/screenshots/FridendAtSpawn.png) | ![Friend at the Field](docs/screenshots/FriendAtField.png) | ![Friend Working](docs/screenshots/FriendWorking.png) |
+### Friend Working
+![Friend Working](docs/screenshots/FriendWorking.png)
+
+### Friend at Spawn
+![Friend at Spawn](docs/screenshots/FridendAtSpawn.png)
+
+### Friend at the Field
+![Friend at the Field](docs/screenshots/FriendAtField.png)
 
 ## Key Features
 

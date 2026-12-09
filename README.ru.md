@@ -22,6 +22,18 @@
 | :---: | :---: | :---: |
 | ![Друг на спавне](docs/screenshots/FridendAtSpawn.png) | ![Друг на поле](docs/screenshots/FriendAtField.png) | ![Друг за работой](docs/screenshots/FriendWorking.png) |
 
+
+## Скриншоты
+
+### Друг за работой
+![Друг за работой](docs/screenshots/FriendWorking.png)
+
+### Друг на спавне
+![Друг на спавне](docs/screenshots/FridendAtSpawn.png)
+
+### Друг на поле
+![Друг на поле](docs/screenshots/FriendAtField.png)
+
 ---
 
 ## Основные возможности
