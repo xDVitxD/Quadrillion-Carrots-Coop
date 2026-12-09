@@ -10,7 +10,10 @@ namespace QuadrillionCarrotsCoop;
 
 internal sealed class FarmStreaming
 {
-    private const int ChunksPerSnapshot = 8;
+    private const int ChunksPerSnapshot = 4;
+    private const int LoadIntervalMs = 200;
+    private const int RestoreIntervalMs = 500;
+    private long nextRestore;
     private readonly IReadOnlyList<CarrotManagerBurst> managers;
     private readonly Dictionary<int, Vector3> players = new();
     private readonly Dictionary<IntPtr, HashSet<Vector2Int>> needed = new();
@@ -40,7 +43,10 @@ internal sealed class FarmStreaming
     {
         if (now < nextLoad)
             return;
-        nextLoad = now + 85;
+        nextLoad = now + LoadIntervalMs;
+        var shouldRestore = now >= nextRestore;
+        if (shouldRestore)
+            nextRestore = now + RestoreIntervalMs;
         foreach (var manager in managers)
         {
             if (manager == null || !manager._isReady || manager._config is not { StreamChunks: true } config)
@@ -49,7 +55,7 @@ internal sealed class FarmStreaming
                 needed.Add(manager.Pointer, keep = new HashSet<Vector2Int>());
             keep.Clear();
             pending.Clear();
-            var radius = Mathf.Clamp(Mathf.CeilToInt(FarmRoots.ViewRadius / config.ChunkSize), 1, 3);
+            var radius = Mathf.Clamp(Mathf.CeilToInt(FarmRoots.ViewRadius / config.ChunkSize), 2, 5);
             var centers = players.Values.Select(manager.WorldToChunk).Distinct().ToArray();
             for (var ring = 0; ring <= radius; ring++)
             {
@@ -70,7 +76,7 @@ internal sealed class FarmStreaming
             }
             if (pending.Count > 0)
                 manager.GenerateChunksParallel(pendingCollection);
-            if (manager._savedDugUpCarrotsByChunk.Count != 0 || manager._savedDroppedCarrotsByChunk.Count != 0)
+            if ((pending.Count > 0 || shouldRestore) && (manager._savedDugUpCarrotsByChunk.Count != 0 || manager._savedDroppedCarrotsByChunk.Count != 0))
             {
                 foreach (var coordinate in keep)
                 {

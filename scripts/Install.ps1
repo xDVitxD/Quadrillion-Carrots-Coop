@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [string] $GameDir,
     [string] $BepInExArchive,
@@ -11,7 +11,9 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-if (!$GameDir) { $GameDir = Join-Path $PSScriptRoot '..' }
+$ModDir = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
+$SrcDir = Join-Path $ModDir 'src'
+if (!$GameDir) { $GameDir = Join-Path $ModDir '..' }
 $GameDir = (Resolve-Path -LiteralPath $GameDir).Path
 $gameExe = Join-Path $GameDir 'Quadrillion_Carrots.exe'
 $gameAssembly = Join-Path $GameDir 'GameAssembly.dll'
@@ -103,9 +105,9 @@ function Set-Plugin($Target, $Binary, [switch] $KeepPrevious) {
 }
 
 function Install-Plugin($Target) {
-    dotnet build (Join-Path $PSScriptRoot 'QuadrillionCarrotsCoop.csproj') -c Release "-p:GameDir=$Target" --nologo
+    dotnet build (Join-Path $SrcDir 'QuadrillionCarrotsCoop.csproj') -c Release "-p:GameDir=$Target" --nologo
     if ($LASTEXITCODE -ne 0) { throw 'Could not build Quadrillion Carrots Coop.' }
-    Set-Plugin $Target (Join-Path $PSScriptRoot 'bin\Release\net6.0\QuadrillionCarrotsCoop.dll') -KeepPrevious
+    Set-Plugin $Target (Join-Path $SrcDir 'bin\Release\net6.0\QuadrillionCarrotsCoop.dll') -KeepPrevious
 }
 
 $stamp = (Get-FileHash -LiteralPath $gameAssembly).Hash + ':' + (Get-FileHash -LiteralPath $metadata).Hash
@@ -151,7 +153,7 @@ try {
     Expand-VerifiedArchive $UnityLibrariesArchive 'https://unity.bepinex.dev/libraries/6000.6.7.zip' `
         '5F0C118A7130567BD531F7E444E7C068DD6923F3712FB0E9DB76D75867BCCA1A' $unityLibs
 
-    $toolProject = Join-Path $PSScriptRoot 'tools\PrepareBepInEx\PrepareBepInEx.csproj'
+    $toolProject = Join-Path $ModDir 'tools\PrepareBepInEx\PrepareBepInEx.csproj'
     dotnet run --project $toolProject -c Release -- (Join-Path $payload 'BepInEx\core') $GameDir $unityLibs
     if ($LASTEXITCODE -ne 0) {
         throw 'Could not prepare the BepInEx loader and game interop assemblies.'

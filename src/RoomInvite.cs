@@ -34,6 +34,34 @@ internal readonly record struct RoomInvite(string Address, int Port, string Code
         return TryCreate(host.ToString(), port, remainder[(separator + 1)..].ToString(), out invite);
     }
 
+    public static bool TryCreateFromEndpoint(string addressOrEndpoint, int defaultPort, string code, out RoomInvite invite)
+    {
+        var input = addressOrEndpoint.Trim();
+        var port = defaultPort;
+        if (input.StartsWith('['))
+        {
+            var close = input.IndexOf(']');
+            if (close > 1 && close + 2 <= input.Length && input[close + 1] == ':' &&
+                int.TryParse(input[(close + 2)..], NumberStyles.None, CultureInfo.InvariantCulture, out var parsed))
+            {
+                input = input[1..close];
+                port = parsed;
+            }
+        }
+        else
+        {
+            var firstColon = input.IndexOf(':');
+            var lastColon = input.LastIndexOf(':');
+            if (firstColon > 0 && firstColon == lastColon &&
+                int.TryParse(input[(lastColon + 1)..], NumberStyles.None, CultureInfo.InvariantCulture, out var parsed))
+            {
+                input = input[..lastColon];
+                port = parsed;
+            }
+        }
+        return TryCreate(input, port, code, out invite);
+    }
+
     public static bool TryCreate(string address, int port, string code, out RoomInvite invite)
     {
         invite = default;

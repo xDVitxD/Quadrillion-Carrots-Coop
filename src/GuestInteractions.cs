@@ -40,6 +40,14 @@ internal static class GuestInteractions
         Patch(harmony, typeof(Mandragora), nameof(Mandragora.Interact), nameof(TakeMandragora));
         Patch(harmony, typeof(Mandragora), nameof(Mandragora.CanInteract), nameof(CanTakeMandragora), postfix: true);
         Patch(harmony, typeof(WorldService), "UpdateMandragoraPopulation", nameof(KeepHostProgress));
+        Patch(harmony, typeof(WorldService), "UpdateCreaturePopulation", nameof(KeepHostProgress));
+        Patch(harmony, typeof(WorldService), "SpawnMandragoras", nameof(KeepHostProgress));
+        Patch(harmony, typeof(WorldService), "ActivateMandragora", nameof(KeepHostProgress));
+        Patch(harmony, typeof(TutorialService), nameof(TutorialService.Tick), nameof(KeepHostProgress));
+        Patch(harmony, typeof(TutorialService), nameof(TutorialService.UpdatePresentation), nameof(KeepHostProgress));
+        Patch(harmony, typeof(TutorialService), nameof(TutorialService.Record), nameof(KeepHostProgress));
+        Patch(harmony, typeof(TutorialService), nameof(TutorialService.KeyCollected), nameof(KeepHostProgress));
+        Patch(harmony, typeof(TutorialService), nameof(TutorialService.GateUnlocked), nameof(KeepHostProgress));
         Patch(harmony, typeof(CarrotBox), nameof(CarrotBox.Interact), nameof(TakeBox));
         Patch(harmony, typeof(CarrotBox), nameof(CarrotBox.CanInteract), nameof(CanTakeBox), postfix: true);
         Patch(harmony, typeof(Robot), nameof(Robot.Interact), nameof(UseRobot));

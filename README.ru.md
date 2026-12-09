@@ -1,6 +1,6 @@
 # Quadrillion Carrots Coop
 
-![Mod Version](https://img.shields.io/badge/version-1.0.2-orange)
+![Mod Version](https://img.shields.io/badge/version-1.0.10-orange)
 ![Game Build](https://img.shields.io/badge/Game_Build-27146853-blue)
 ![Unity](https://img.shields.io/badge/Unity-6000.6.7f1-lightgrey)
 ![Platform](https://img.shields.io/badge/Platform-Windows_x64-0078D6)
@@ -55,13 +55,13 @@
 2. Скачайте репозиторий и поместите папку `QuadrillionCarrotsCoop` прямо в папку с игрой (рядом с `Quadrillion_Carrots.exe`).
 3. Запустите **`Install.bat`** двойным кликом (или выполните в PowerShell из папки игры):
    ```powershell
-   powershell -NoProfile -ExecutionPolicy Bypass -File .\QuadrillionCarrotsCoop\Install.ps1
+   powershell -NoProfile -ExecutionPolicy Bypass -File .\QuadrillionCarrotsCoop\scripts\Install.ps1
    ```
 4. Установщик автоматически скачает BepInEx и библиотеки Unity, сгенерирует interop-сборки из локальных файлов игры и соберёт `BepInEx\plugins\QuadrillionCarrotsCoop.dll`.
 
 > Повторный запуск `Install.bat` обновляет плагин и сохраняет предыдущую версию в `BepInEx\QuadrillionCarrotsCoop.previous`. Откатить обновление можно командой:
 > ```powershell
-> powershell -NoProfile -ExecutionPolicy Bypass -File .\QuadrillionCarrotsCoop\Install.ps1 -Rollback
+> powershell -NoProfile -ExecutionPolicy Bypass -File .\QuadrillionCarrotsCoop\scripts\Install.ps1 -Rollback
 > ```
 
 ---
@@ -72,7 +72,8 @@
 
 | Файл | Назначение |
 | :--- | :--- |
-| **`Install.bat`** | Установка или обновление мода |
+| **`Install.bat`** | Установка или пересборка мода |
+| **`Update.bat`** | Автообновление до последнего релиза на GitHub |
 | **`Launch-Coop.bat`** | Обычный запуск кооперативного профиля (`default`) |
 | **`Host-LAN.bat`** | Запуск хост-комнаты для локальной сети |
 | **`Guest-LAN.bat`** | Запуск гостевого временного мира для входа в LAN-комнату |
@@ -88,7 +89,7 @@
 
 - **Локальная сеть (LAN):** выполните один раз в PowerShell от имени администратора:
   ```powershell
-  powershell -NoProfile -ExecutionPolicy Bypass -File .\QuadrillionCarrotsCoop\Install.ps1 -AllowHostingOnPrivateNetwork
+  powershell -NoProfile -ExecutionPolicy Bypass -File .\QuadrillionCarrotsCoop\scripts\Install.ps1 -AllowHostingOnPrivateNetwork
   ```
 - **Интернет:** разрешите входящие подключения по `TCP 27021` в брандмауэре Windows (от имени администратора, укажите свой путь к `Quadrillion_Carrots.exe`):
   ```powershell

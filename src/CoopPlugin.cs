@@ -4,7 +4,7 @@ using BepInEx.Unity.IL2CPP;
 
 namespace QuadrillionCarrotsCoop;
 
-[BepInPlugin("quadrillioncarrots.coop", "Quadrillion Carrots Coop", "1.0.2")]
+[BepInPlugin("quadrillioncarrots.coop", "Quadrillion Carrots Coop", "1.0.10")]
 [BepInProcess("Quadrillion_Carrots.exe")]
 public sealed class CoopPlugin : BasePlugin
 {
@@ -22,6 +22,7 @@ public sealed class CoopPlugin : BasePlugin
             FarmActors.Install();
             FarmRoots.Install();
             FarmTools.Install();
+            FarmAudio.Install();
             TeamFarm.Install();
         }
         AddComponent<CoopBehaviour>();

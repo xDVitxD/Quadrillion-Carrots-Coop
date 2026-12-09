@@ -33,6 +33,9 @@ public sealed class CoopBehaviour : MonoBehaviour
     private FirstPersonHands? firstPersonHands;
     private PresenceSession? session;
     private PresenceSession? suspendedRoom;
+    private NatMapper? natMapper;
+    private string? lastNatStatus;
+    private bool shareAddressEdited;
     internal static CoopBehaviour? Active { get; private set; }
     private RoomInvite? joinedRoom;
     private RoomInvite? pendingGuestJoin;
@@ -51,9 +54,11 @@ public sealed class CoopBehaviour : MonoBehaviour
     private NativeFarmUpgrades? guestUpgrades;
     private GuestRoots? guestRoots;
     private GuestActors? guestActors;
-    private (WorldAction Action, int Target, BedPosition Point, int Farm, long Expires)? queuedPickup;
+    private (WorldAction Action, int Target, BedPosition Point, int Level, int Farm, long Expires, bool Priority)? queuedPickup;
     private int lastHandActionFrame = -1;
     private int lastFeedback;
+    private int lastInteractionAudio;
+    private readonly List<Vector3> tickExplosions = new();
     private bool usedSharedWorld;
     private bool followHostZones;
     private bool teamFarmEnabled;
@@ -218,11 +223,26 @@ public sealed class CoopBehaviour : MonoBehaviour
             PlayFeedback(world, pose?.Scene);
             SyncBed(pose);
             if (wasHarvestPending && !session.IsHarvestPending)
+            {
                 harvestNoticeUntil = now + 1800;
+                if (!session.IsHost && !session.IsRestoring && session.LastHarvestAccepted == true)
+                    FarmAudio.PlayGuestPickup();
+            }
             wasHarvestPending = session.IsHarvestPending;
             if (wasSalePending && !session.IsSalePending)
+            {
                 saleNoticeUntil = now + 2500;
+                if (!session.IsHost && !session.IsRestoring && session.LastSaleQuantity is > 0)
+                    FarmAudio.PlayGuestCoins();
+            }
             wasSalePending = session.IsSalePending;
+            if (!session.IsHost && !session.IsRestoring && session.LastInteraction is { Sequence: > 0 } receipt &&
+                receipt.Sequence != lastInteractionAudio)
+            {
+                lastInteractionAudio = receipt.Sequence;
+                if (receipt.Accepted)
+                    FarmAudio.PlayGuestInteraction(session.LastWorldAction, receipt.Quantity, world?.Player?.transform.position ?? default);
+            }
             SendQueuedPickup(world, now);
         }
 
@@ -232,6 +252,18 @@ public sealed class CoopBehaviour : MonoBehaviour
             return;
         }
 
+        if (natMapper != null && session.IsHost)
+        {
+            var natStatus = natMapper.Status;
+            if (natStatus != lastNatStatus)
+            {
+                lastNatStatus = natStatus;
+                if (string.IsNullOrEmpty(notice) || notice.StartsWith("NAT:", StringComparison.Ordinal))
+                    notice = natStatus;
+            }
+            if (!shareAddressEdited && natMapper.ExternalAddress is { Length: > 0 } mapped && shareAddress != mapped)
+                shareAddress = mapped;
+        }
         foreach (var avatar in avatars.Values)
             avatar.Move(Time.unscaledDeltaTime);
         guestRoots?.Animate(now);
@@ -372,12 +404,26 @@ public sealed class CoopBehaviour : MonoBehaviour
         if (loopbackOnly)
             GUI.Label(new Rect(x + 104, 72, width - 104, 24), shareAddress);
         else
-            shareAddress = DrawField(new Rect(x + 104, 73, width - 104, 22), RoomField.ShareAddress, shareAddress, 253);
+        {
+            var tunnelWidth = natMapper != null && !natMapper.IsTunnelActive ? 104f : 0f;
+            var fieldWidth = width - 104 - (tunnelWidth > 0 ? tunnelWidth + 6f : 0f);
+            var updated = DrawField(new Rect(x + 104, 73, fieldWidth, 22), RoomField.ShareAddress, shareAddress, 253);
+            if (updated != shareAddress)
+            {
+                shareAddress = updated;
+                shareAddressEdited = true;
+            }
+            if (tunnelWidth > 0 && GUI.Button(new Rect(x + 104 + fieldWidth + 6f, 72, tunnelWidth, 24), "Internet tunnel"))
+            {
+                shareAddressEdited = false;
+                natMapper!.RequestTunnel();
+            }
+        }
 
         var buttonWidth = (width - 16) / 3f;
         if (GUI.Button(new Rect(x, 100, buttonWidth, 26), "Copy invite link"))
         {
-            if (RoomInvite.TryCreate(shareAddress, sessionPort, session!.InviteCode!, out var invite))
+            if (RoomInvite.TryCreateFromEndpoint(shareAddress, sessionPort, session!.InviteCode!, out var invite))
             {
                 GUIUtility.systemCopyBuffer = invite.ToString();
                 notice = "Invite link copied.";
@@ -1183,11 +1229,25 @@ public sealed class CoopBehaviour : MonoBehaviour
             joinedRoom = host ? null : room;
             if (host)
             {
-                shareAddress = RoomInvite.SuggestAddress(loopbackOnly);
+                var tunnelEndpoint = Environment.GetEnvironmentVariable("QC_COOP_PUBLIC_ENDPOINT")?.Trim();
+                shareAddressEdited = false;
+                if (!string.IsNullOrEmpty(tunnelEndpoint))
+                {
+                    shareAddress = tunnelEndpoint;
+                    notice = $"Internet tunnel active: {tunnelEndpoint}";
+                }
+                else
+                {
+                    shareAddress = RoomInvite.SuggestAddress(loopbackOnly);
+                    notice = "";
+                    if (!loopbackOnly)
+                        natMapper = NatMapper.Start(room.Port);
+                }
                 teamFarmEnabled = CoopProfile.Name != null;
                 session!.HostTeamMode = teamFarmEnabled ? TeamWorldMode.Loading : TeamWorldMode.Compatibility;
             }
-            notice = "";
+            else
+                notice = "";
         }
         catch (Exception error) when (error is FormatException or ArgumentException or SocketException or IOException
             or AuthenticationException or CryptographicException)
@@ -1250,6 +1310,7 @@ public sealed class CoopBehaviour : MonoBehaviour
         (room.Farm != null || room.HostTeam.Mode is TeamWorldMode.Loading or TeamWorldMode.Unavailable);
     private bool UsesSharedWorld => guestWorld != null && session?.Query?.Catalog == guestWorld.Id && session.Projection?.Catalog == guestWorld.Id;
     internal bool BlocksLocalActions => CoopProfile.IsGuest && (usedSharedWorld || AwaitsSharedWorld || session is { Players.Count: 0 });
+    internal bool SuppressHostAudio => session is { IsHost: true, ActingGuest: > 0 } || TeamFarm.IsInGuestScope;
     internal TeamFarm? HostFarm { [HideFromIl2Cpp] get => teamFarm; }
     internal FarmStreaming? HostStreaming { [HideFromIl2Cpp] get => teamFarm?.Streaming; }
     internal FarmActors? HostActors { [HideFromIl2Cpp] get => teamFarm?.Actors; }
@@ -1266,6 +1327,16 @@ public sealed class CoopBehaviour : MonoBehaviour
     {
         if (session is { IsHost: true } room && teamFarm is { } farm)
             room.RecordFeedback(room.ActingGuest, farm.Scene, FeedbackKind.Coins, new BedPosition(position.x, position.y, position.z));
+    }
+
+    [HideFromIl2Cpp]
+    internal void TrackExplosion(Vector3 position, float radius)
+    {
+        if (session is { IsHost: true } room && teamFarm is { } farm)
+        {
+            var radiusCm = Math.Clamp((int)Math.Round(radius * 100f), 100, 3000);
+            room.RecordFeedback(radiusCm, farm.Scene, FeedbackKind.Explosion, new BedPosition(position.x, position.y, position.z));
+        }
     }
 
     [HideFromIl2Cpp]
@@ -1347,9 +1418,26 @@ public sealed class CoopBehaviour : MonoBehaviour
         guestWorld!.Apply(projection);
         if (session.HostFields is { } fields)
             fieldCatalog?.ApplyHostFields(fields);
+        var applyNow = Environment.TickCount64;
         guestRoots!.Apply(projection);
-        guestRoots.ApplyPickups(session.Pickups, Environment.TickCount64);
+        if (session.SupportsLooseDelta)
+        {
+            guestRoots.ApplyDelta(session.LooseDelta, applyNow, session.SupportsLooseDeltaAck);
+            session.AppliedLooseRevision = guestRoots.AppliedLooseRevision;
+        }
+        guestRoots.ApplyPickups(session.Pickups, applyNow);
         guestActors!.Apply(projection.Actors ?? Array.Empty<FarmActor>(), session.LocalId);
+        if (session.SupportsTutorial && world.Tutorial is { } tutorial)
+        {
+            var objective = session.TutorialObjective ?? "";
+            if (tutorial.Objective != objective)
+                tutorial.Objective = objective;
+            if (string.IsNullOrEmpty(objective))
+            {
+                tutorial._presenting = false;
+                tutorial._waitingForStep = false;
+            }
+        }
         if (session.Progress is { } state)
         {
             guestUpgrades!.Apply(state);
@@ -1357,7 +1445,11 @@ public sealed class CoopBehaviour : MonoBehaviour
             if (inventory.Carrots.Max != farm.Capacity)
                 inventory.Carrots.Max = farm.Capacity;
             if (inventory.Carrots.Value != farm.Carrots)
+            {
+                if (usedSharedWorld && farm.Carrots > inventory.Carrots.Value)
+                    FarmAudio.PlayGuestPickup();
                 inventory.Carrots.Value = farm.Carrots;
+            }
             if (inventory.Coins.Value != farm.Coins)
                 inventory.Coins.SetExact(farm.Coins);
         }
@@ -1367,6 +1459,8 @@ public sealed class CoopBehaviour : MonoBehaviour
     private void ResetGuestWorld()
     {
         queuedPickup = null;
+        if (session != null)
+            session.AppliedLooseRevision = 0;
         guestActors?.Dispose();
         guestActors = null;
         guestRoots?.Dispose();
@@ -1393,7 +1487,7 @@ public sealed class CoopBehaviour : MonoBehaviour
         }
 
         return RouteInteraction(WorldAction.UseTool, (int)kind, new BedPosition(position.x, position.y, position.z),
-            queuePickup: kind == ToolType.Hands);
+            queuePickup: kind is ToolType.Hands or ToolType.Vacuum);
     }
 
     [HideFromIl2Cpp]
@@ -1412,7 +1506,7 @@ public sealed class CoopBehaviour : MonoBehaviour
     }
 
     [HideFromIl2Cpp]
-    internal bool RouteObject(WorldAction action, Component target) => RouteInteraction(action, guestWorld?.IndexOf(action, target) ?? -1);
+    internal bool RouteObject(WorldAction action, Component target) => RouteInteraction(action, guestWorld?.IndexOf(action, target) ?? -1, queuePickup: true, priority: true);
 
     [HideFromIl2Cpp]
     internal bool RouteStation(SellPoint station) => RouteObject(!station.IsUnlocked ? WorldAction.BuyStation :
@@ -1424,17 +1518,17 @@ public sealed class CoopBehaviour : MonoBehaviour
         guestWorld?.IndexOf(WorldAction.Station, station) >= 0;
 
     [HideFromIl2Cpp]
-    internal bool RouteActor(WorldAction action, Component actor) => RouteInteraction(action, guestActors?.IdOf(actor) ?? 0);
+    internal bool RouteActor(WorldAction action, Component actor) => RouteInteraction(action, guestActors?.IdOf(actor) ?? 0, queuePickup: true, priority: true);
 
     [HideFromIl2Cpp]
     internal bool RouteUpgrade(Upgrade? upgrade) => upgrade == null ? BlocksLocalActions :
-        RouteInteraction(WorldAction.BuyUpgrade, guestUpgrades?.IndexOf(upgrade) ?? -1, level: upgrade.CurrentLevel);
+        RouteInteraction(WorldAction.BuyUpgrade, guestUpgrades?.IndexOf(upgrade) ?? -1, level: upgrade.CurrentLevel, queuePickup: true, priority: true);
 
     [HideFromIl2Cpp]
     internal bool CanUseActor(Component actor, bool original) => BlocksLocalActions ?
         UsesSharedWorld && session?.Farm is { Ready: true } && guestActors?.CanInteract(actor) == true : original;
 
-    internal bool RouteDropBox() => RouteInteraction(WorldAction.DropBox, guestActors?.CarriedBox ?? 0);
+    internal bool RouteDropBox() => RouteInteraction(WorldAction.DropBox, guestActors?.CarriedBox ?? 0, queuePickup: true, priority: true);
 
     [HideFromIl2Cpp]
     internal bool RoutePlaceRobot(Robot replica, Ray ray, float distance, LayerMask mask)
@@ -1443,12 +1537,12 @@ public sealed class CoopBehaviour : MonoBehaviour
             return false;
         if (guestActors?.CarriedRobot is > 0 and var robot && guestActors.IdOf(replica) == robot && PlayableWorld() is { } world &&
             InteractionAim.TryFindPlacementGround(ray, distance, world.Player.transform.position, mask, out var ground))
-            RouteInteraction(WorldAction.PlaceRobot, robot, new BedPosition(ground.point.x, ground.point.y, ground.point.z));
+            RouteInteraction(WorldAction.PlaceRobot, robot, new BedPosition(ground.point.x, ground.point.y, ground.point.z), queuePickup: true, priority: true);
         return true;
     }
 
     [HideFromIl2Cpp]
-    private bool RouteInteraction(WorldAction action, int index, BedPosition point = default, int level = 0, bool queuePickup = false)
+    private bool RouteInteraction(WorldAction action, int index, BedPosition point = default, int level = 0, bool queuePickup = false, bool priority = false)
     {
         if (UsesSharedWorld && index >= 0 && leaveDeadline == 0 && PlayableWorld() is { } world &&
             (action == WorldAction.BuyUpgrade || !world.IsPaused) && ReadLocalPose(world) is { } pose &&
@@ -1456,10 +1550,11 @@ public sealed class CoopBehaviour : MonoBehaviour
         {
             if (room.TryInteract(action, index, pose, point, level))
                 nextSnapshot = 0;
-            else if (queuePickup && room.Farm is { Ready: true } farm && farm.Scene == pose.Scene &&
+            else if (queuePickup && room.Farm is { } farm && (action == WorldAction.BuyUpgrade || farm.Ready) && farm.Scene == pose.Scene &&
                 room.CanQueuePickup(action, index))
             {
-                queuedPickup ??= (action, index, point, farm.Id, Environment.TickCount64 + PickupQueueTimeoutMs);
+                if (priority || queuedPickup == null || (!queuedPickup.Value.Priority && action == WorldAction.UseTool && index == (int)ToolType.Vacuum))
+                    queuedPickup = (action, index, point, level, farm.Id, Environment.TickCount64 + PickupQueueTimeoutMs, priority);
             }
         }
         return BlocksLocalActions;
@@ -1469,8 +1564,8 @@ public sealed class CoopBehaviour : MonoBehaviour
     {
         if (queuedPickup is not { } pickup)
             return;
-        if (now >= pickup.Expires || leaveDeadline != 0 || world == null || world.IsPaused || !UsesSharedWorld ||
-            session is not { Farm: { Ready: true } farm, IsRestoring: false } room ||
+        if (now >= pickup.Expires || leaveDeadline != 0 || world == null || (pickup.Action != WorldAction.BuyUpgrade && world.IsPaused) || !UsesSharedWorld ||
+            session is not { Farm: { } farm, IsRestoring: false } room || (pickup.Action != WorldAction.BuyUpgrade && !farm.Ready) ||
             farm.Id != pickup.Farm || farm.Scene != world.GameplaySceneIndex)
         {
             queuedPickup = null;
@@ -1479,7 +1574,7 @@ public sealed class CoopBehaviour : MonoBehaviour
         if (!room.IsInteractionPending)
         {
             queuedPickup = null;
-            RouteInteraction(pickup.Action, pickup.Target, pickup.Point);
+            RouteInteraction(pickup.Action, pickup.Target, pickup.Point, pickup.Level, priority: pickup.Priority);
         }
     }
 
@@ -1557,6 +1652,9 @@ public sealed class CoopBehaviour : MonoBehaviour
         var room = session!;
         if (world == null || scene == null || room.IsRestoring)
             return;
+        tickExplosions.Clear();
+        var viewerPos = world.Player != null ? world.Player.transform.position : Vector3.zero;
+        var hasViewer = world.Player != null;
         foreach (var effect in room.Feedback)
         {
             if (effect.Id <= lastFeedback)
@@ -1571,6 +1669,31 @@ public sealed class CoopBehaviour : MonoBehaviour
             {
                 var point = new Vector3(effect.Position.X, effect.Position.Y, effect.Position.Z);
                 player.EmitLuckParticles(point + player.LuckParticleOffset);
+                if (effect.Player == room.LocalId)
+                    FarmAudio.PlayGuestCoins();
+            }
+            else if (effect.Kind == FeedbackKind.Explosion && !room.IsHost && UsesSharedWorld)
+            {
+                if (tickExplosions.Count >= 3)
+                    continue;
+                var point = new Vector3(effect.Position.X, effect.Position.Y, effect.Position.Z);
+                if (hasViewer && (point - viewerPos).sqrMagnitude > 110f * 110f)
+                    continue;
+                var duplicate = false;
+                for (var i = 0; i < tickExplosions.Count; i++)
+                {
+                    if ((tickExplosions[i] - point).sqrMagnitude <= 6.25f)
+                    {
+                        duplicate = true;
+                        break;
+                    }
+                }
+                if (duplicate)
+                    continue;
+                tickExplosions.Add(point);
+                var radius = Math.Clamp(effect.Player / 100f, 1f, 30f);
+                world.PlayExplosionVfx(point, radius);
+                guestRoots?.ApplyExplosionVisual(point, radius);
             }
         }
     }
@@ -1627,6 +1750,7 @@ public sealed class CoopBehaviour : MonoBehaviour
         pendingGuestJoin = null;
         guestReload = GuestReload.None;
         lastFeedback = 0;
+        lastInteractionAudio = 0;
         rejoinAttempt = 0;
         nextRejoin = 0;
         rejoinDeadline = 0;
@@ -1637,6 +1761,10 @@ public sealed class CoopBehaviour : MonoBehaviour
     private void ClearRoom()
     {
         queuedPickup = null;
+        natMapper?.Dispose();
+        natMapper = null;
+        lastNatStatus = null;
+        shareAddressEdited = false;
         session?.Dispose();
         session = null;
         foreach (var avatar in avatars.Values)

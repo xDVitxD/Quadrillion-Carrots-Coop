@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [string] $GameDir,
     [ValidatePattern('\A[a-zA-Z0-9][a-zA-Z0-9-]{0,31}\z')]
@@ -17,7 +17,8 @@ $ErrorActionPreference = 'Stop'
 if (($Join -or $Guest) -and ($HostRoom -or $TeamFarm)) { throw 'Guest options cannot be combined with -HostRoom or -TeamFarm.' }
 if ($TeamFarm) { $HostRoom = $true }
 if (!$HostRoom -and $PSBoundParameters.ContainsKey('RoomPort')) { throw '-RoomPort requires -HostRoom or -TeamFarm.' }
-if (!$GameDir) { $GameDir = Join-Path $PSScriptRoot '..' }
+$ModDir = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
+if (!$GameDir) { $GameDir = Join-Path $ModDir '..' }
 $GameDir = (Resolve-Path -LiteralPath $GameDir).Path
 $gameExe = Join-Path $GameDir 'Quadrillion_Carrots.exe'
 $plugin = Join-Path $GameDir 'BepInEx\plugins\QuadrillionCarrotsCoop.dll'

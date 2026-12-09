@@ -14,6 +14,7 @@ internal sealed class FarmTools : IDisposable
     private readonly WorldService world;
     private readonly TeamFarm farm;
     private readonly Dictionary<(int Player, ToolType Tool), long> nextUse = new();
+    private readonly Dictionary<int, long> lastVacuumUse = new();
     private readonly Dictionary<int, GrenadeBurst> bursts = new();
     private readonly Dictionary<int, RemoteThrows> throws = new();
     private readonly Dictionary<int, RakeTarget> rakeTargets = new();
@@ -139,7 +140,8 @@ internal sealed class FarmTools : IDisposable
         var eye = Eye(pose);
         var point = new Vector3(order.Point.X, order.Point.Y, order.Point.Z);
         var rate = tool.GetHarvestRate();
-        var interval = rate > 0 ? Math.Clamp(1000f / rate, 100f, 5000f) : 250f;
+        var minInterval = kind == ToolType.Vacuum ? 25f : 50f;
+        var interval = rate > 0 ? Math.Clamp(1000f / rate, minInterval, 5000f) : 250f;
         nextUse[key] = now + (long)Math.Max(interval, tool.Cooldown * 1000f);
         if (kind is ToolType.GrenadeLauncher or ToolType.Boomerang or ToolType.AirStrike)
             return point.sqrMagnitude is >= 0.98f and <= 1.02f && TryLaunch(player, tool, eye, point.normalized);
@@ -163,11 +165,26 @@ internal sealed class FarmTools : IDisposable
         aim.SetPositionAndRotation(eye, Quaternion.LookRotation(direction));
         var before = world.Statistics.CarrotsCollected;
         bool used;
+        var ticks = 1;
+        if (kind == ToolType.Vacuum && rate > 0f)
+        {
+            var prev = lastVacuumUse.GetValueOrDefault(player);
+            lastVacuumUse[player] = now;
+            if (prev > 0 && now - prev is >= 45 and <= 400)
+                ticks = Math.Clamp((int)Math.Round(((now - prev) / 1000f) * rate), 1, 5);
+        }
+        used = false;
         try
         {
             tool._camera = aim;
-            used = world.Carrots.Interact(point, tool.DamageQueryRadius, tool.GetDamage(), stats.DamageCurveExponent, tool, stats.CanPickup);
-            if (kind is ToolType.Hands or ToolType.Fork or ToolType.Vacuum)
+            var damage = tool.GetDamage();
+            for (var t = 0; t < ticks; t++)
+            {
+                if (!world.Carrots.Interact(point, tool.DamageQueryRadius, damage, stats.DamageCurveExponent, tool, stats.CanPickup))
+                    break;
+                used = true;
+            }
+            if (kind is ToolType.Hands or ToolType.Fork or ToolType.Vacuum or ToolType.Rake)
                 used |= HitMandragoras(tool, point, eye);
         }
         finally
@@ -208,7 +225,7 @@ internal sealed class FarmTools : IDisposable
     private bool HitMandragoras(Tool tool, Vector3 point, Vector3 eye)
     {
         var hit = false;
-        var radius = tool.DamageQueryRadius;
+        var radius = Math.Max(tool.DamageQueryRadius + 0.65f, 1.5f);
         var damage = tool.GetDamage();
         if (damage <= 0)
             return false;
@@ -222,7 +239,11 @@ internal sealed class FarmTools : IDisposable
                 Physics.Linecast(eye, Vector3.MoveTowards(location, eye, 0.15f), (int)tool._castMask, QueryTriggerInteraction.Ignore))
                 continue;
             var wasSleeping = mandragora.IsSleeping;
-            hit |= mandragora.ReceiveDamage(damage) > 0 || (wasSleeping && !mandragora.IsSleeping);
+            if (mandragora.ReceiveDamage(damage) > 0 || (wasSleeping && !mandragora.IsSleeping))
+            {
+                hit = true;
+                farm.Actors.RefreshNow();
+            }
         }
         return hit;
     }
@@ -331,6 +352,7 @@ internal sealed class FarmTools : IDisposable
             if (key.Player == player)
                 nextUse.Remove(key);
         }
+        lastVacuumUse.Remove(player);
         bursts.Remove(player);
         if (rakeTargets.Remove(player, out var rake) && rake.Collider != null)
             UnityObject.Destroy(rake.Collider.gameObject);

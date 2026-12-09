@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
+using System.Text;
 
 namespace QuadrillionCarrotsCoop;
 
@@ -36,7 +37,7 @@ internal readonly record struct SpecialProgress(ulong Stones, ulong TeleportPurc
 internal readonly record struct TeleportOffering(byte Target, int Count);
 internal enum FarmActorKind : byte { Box = 1, Robot, Key, Beacon, Mandragora, Grenade, Boomerang, Plane }
 [Flags]
-internal enum FarmActorState : byte { Carried = 1, Purchased = 2, Sleeping = 4, Dead = 8 }
+internal enum FarmActorState : byte { Carried = 1, Purchased = 2, Sleeping = 4, Dead = 8, HasPropeller = 16, Flying = 32 }
 internal readonly record struct FarmActor(int Id, FarmActorKind Kind, byte Type, FarmActorState State, int Owner, int Quantity,
     BedPosition Position, Quaternion Rotation)
 {
@@ -44,7 +45,7 @@ internal readonly record struct FarmActor(int Id, FarmActorKind Kind, byte Type,
         (Owner == 0 || State.HasFlag(FarmActorState.Carried)) && Kind switch
         {
             FarmActorKind.Box => Type == 0 && (State & ~FarmActorState.Carried) == 0,
-            FarmActorKind.Robot => Type <= 2 && (State & ~(FarmActorState.Carried | FarmActorState.Purchased | FarmActorState.Sleeping)) == 0,
+            FarmActorKind.Robot => Type <= 2 && (State & ~(FarmActorState.Carried | FarmActorState.Purchased | FarmActorState.Sleeping | FarmActorState.HasPropeller | FarmActorState.Flying)) == 0,
             FarmActorKind.Key or FarmActorKind.Beacon or FarmActorKind.Boomerang or FarmActorKind.Plane =>
                 Type == 0 && State == 0 && Owner == 0 && Quantity == 0,
             FarmActorKind.Grenade => Type <= 1 && State == 0 && Owner == 0 && Quantity == 0,
@@ -82,23 +83,30 @@ internal readonly record struct RootPickup(LooseRoot Root, BedPosition Destinati
     public bool IsValid => Root.IsValid && Destination.IsValid && Duration is >= 0.2f and <= 1.5f;
 }
 
-internal enum FeedbackKind : byte { Action = 1, Coins }
+internal enum FeedbackKind : byte { Action = 1, Coins, Explosion }
 internal readonly record struct FarmFeedback(int Id, int Player, int Scene, FeedbackKind Kind, BedPosition Position)
 {
-    public bool IsValid => Id > 0 && Player >= 0 && Scene >= 0 && Kind is FeedbackKind.Action or FeedbackKind.Coins && Position.IsValid;
+    public bool IsValid => Id > 0 && Player >= 0 && Scene >= 0 && Kind is FeedbackKind.Action or FeedbackKind.Coins or FeedbackKind.Explosion && Position.IsValid;
 }
+internal sealed record LooseRootDelta(bool FullReset, LooseRoot[] Upserts, int[] Removals, int Revision = 0, int BaseRevision = 0);
 
 internal static class SharedWorldPacket
 {
     public const int MaxManagers = 16;
-    public const int MaxPages = 12;
+    public const int MaxPages = 64;
     public const int MaxTargets = 64;
-    public const int MaxActors = 64;
-    public const int MaxLooseRoots = 96;
+    public const int MaxActors = 128;
+    public const int MaxLooseRoots = 224;
+    public const int MaxLooseDeltaUpserts = 512;
+    public const int MaxLooseDeltaRemovals = 512;
     public const int MaxUpgrades = 256;
-    public const int MaxPickups = 48;
+    public const int MaxPickups = 96;
     public const int MaxFeedback = 48;
-    public const int MaxDamagedRoots = 128;
+    public const int MaxDamagedRoots = 250;
+    public const int MaxTutorialBytes = 256;
+    public const int MaxTutorialSize = sizeof(ushort) + MaxTutorialBytes;
+    public const int MaxLooseDeltaSize = 1 + 2 * sizeof(int) + 2 * sizeof(ushort) + MaxLooseDeltaUpserts * LooseRootSize + MaxLooseDeltaRemovals * sizeof(int);
+    public const int LooseAckSize = sizeof(int);
     private const int LegacySize = sizeof(ushort);
     private const int OrderSize = 3 * sizeof(int) + 1 + PresencePacket.PositionSize;
     private const int ReceiptSize = 2 * sizeof(int) + 1;
@@ -425,6 +433,143 @@ internal static class SharedWorldPacket
                 return false;
             health[index] = root;
         }
+        return true;
+    }
+
+    public static byte[] WriteLooseAck(byte[] inner, int ackedRevision)
+    {
+        var packet = new byte[LooseAckSize + inner.Length];
+        BinaryPrimitives.WriteInt32LittleEndian(packet, Math.Max(0, ackedRevision));
+        inner.CopyTo(packet, LooseAckSize);
+        return packet;
+    }
+
+    public static bool ReadLooseAck(ref ReadOnlySpan<byte> packet, out int ackedRevision)
+    {
+        ackedRevision = 0;
+        if (packet.Length < LooseAckSize)
+            return false;
+        ackedRevision = BinaryPrimitives.ReadInt32LittleEndian(packet);
+        if (ackedRevision < 0)
+            return false;
+        packet = packet[LooseAckSize..];
+        return true;
+    }
+
+    public static byte[] WriteLooseDelta(byte[] inner, LooseRootDelta? delta, bool includeRevisions = false)
+    {
+        if (delta == null || (!delta.FullReset && delta.Upserts.Length == 0 && delta.Removals.Length == 0))
+        {
+            var empty = new byte[1 + inner.Length];
+            empty[0] = 0;
+            inner.CopyTo(empty, 1);
+            return empty;
+        }
+        var upserts = delta.Upserts.Length > MaxLooseDeltaUpserts ? delta.Upserts.AsSpan(0, MaxLooseDeltaUpserts) : delta.Upserts.AsSpan();
+        var removals = delta.Removals.Length > MaxLooseDeltaRemovals ? delta.Removals.AsSpan(0, MaxLooseDeltaRemovals) : delta.Removals.AsSpan();
+        var prefixSize = includeRevisions ? 1 + 2 * sizeof(int) + 2 * sizeof(ushort) : 1 + 2 * sizeof(ushort);
+        var headerSize = prefixSize + upserts.Length * LooseRootSize + removals.Length * sizeof(int);
+        var packet = new byte[headerSize + inner.Length];
+        packet[0] = (byte)(delta.FullReset ? 3 : 1);
+        var offset = 1;
+        if (includeRevisions)
+        {
+            BinaryPrimitives.WriteInt32LittleEndian(packet.AsSpan(offset), delta.Revision);
+            offset += sizeof(int);
+            BinaryPrimitives.WriteInt32LittleEndian(packet.AsSpan(offset), delta.BaseRevision);
+            offset += sizeof(int);
+        }
+        BinaryPrimitives.WriteUInt16LittleEndian(packet.AsSpan(offset), (ushort)upserts.Length);
+        offset += sizeof(ushort);
+        BinaryPrimitives.WriteUInt16LittleEndian(packet.AsSpan(offset), (ushort)removals.Length);
+        offset += sizeof(ushort);
+        var data = packet.AsSpan(offset);
+        for (var i = 0; i < upserts.Length; i++, data = data[LooseRootSize..])
+            WriteRoot(data, upserts[i]);
+        for (var i = 0; i < removals.Length; i++, data = data[sizeof(int)..])
+            BinaryPrimitives.WriteInt32LittleEndian(data, removals[i]);
+        inner.CopyTo(packet, headerSize);
+        return packet;
+    }
+
+    public static bool ReadLooseDelta(ref ReadOnlySpan<byte> packet, out LooseRootDelta? delta, bool includeRevisions = false)
+    {
+        delta = null;
+        if (packet.IsEmpty)
+            return false;
+        var flags = packet[0];
+        if (flags == 0)
+        {
+            packet = packet[1..];
+            return true;
+        }
+        var prefixSize = includeRevisions ? 1 + 2 * sizeof(int) + 2 * sizeof(ushort) : 1 + 2 * sizeof(ushort);
+        if ((flags != 1 && flags != 3) || packet.Length < prefixSize)
+            return false;
+        var offset = 1;
+        var revision = 0;
+        var baseRevision = 0;
+        if (includeRevisions)
+        {
+            revision = BinaryPrimitives.ReadInt32LittleEndian(packet[offset..]);
+            offset += sizeof(int);
+            baseRevision = BinaryPrimitives.ReadInt32LittleEndian(packet[offset..]);
+            offset += sizeof(int);
+            if (revision <= 0 || baseRevision < 0)
+                return false;
+        }
+        var upsertCount = BinaryPrimitives.ReadUInt16LittleEndian(packet[offset..]);
+        offset += sizeof(ushort);
+        var removalCount = BinaryPrimitives.ReadUInt16LittleEndian(packet[offset..]);
+        offset += sizeof(ushort);
+        var payloadSize = upsertCount * LooseRootSize + removalCount * sizeof(int);
+        if (upsertCount > MaxLooseDeltaUpserts || removalCount > MaxLooseDeltaRemovals || packet.Length < offset + payloadSize)
+            return false;
+        var data = packet.Slice(offset, payloadSize);
+        var upserts = upsertCount == 0 ? Array.Empty<LooseRoot>() : new LooseRoot[upsertCount];
+        for (var i = 0; i < upsertCount; i++, data = data[LooseRootSize..])
+        {
+            var root = ReadRoot(data);
+            if (!root.IsValid)
+                return false;
+            upserts[i] = root;
+        }
+        var removals = removalCount == 0 ? Array.Empty<int>() : new int[removalCount];
+        for (var i = 0; i < removalCount; i++, data = data[sizeof(int)..])
+        {
+            var id = BinaryPrimitives.ReadInt32LittleEndian(data);
+            if (id <= 0)
+                return false;
+            removals[i] = id;
+        }
+        packet = packet[(offset + payloadSize)..];
+        delta = new LooseRootDelta(flags == 3, upserts, removals, revision, baseRevision);
+        return true;
+    }
+
+    public static byte[] WriteTutorial(byte[] inner, string? objective)
+    {
+        var bytes = string.IsNullOrEmpty(objective) ? Array.Empty<byte>() : Encoding.UTF8.GetBytes(objective);
+        if (bytes.Length > MaxTutorialBytes)
+            bytes = bytes[..MaxTutorialBytes];
+        var packet = new byte[sizeof(ushort) + bytes.Length + inner.Length];
+        BinaryPrimitives.WriteUInt16LittleEndian(packet, (ushort)bytes.Length);
+        bytes.CopyTo(packet, sizeof(ushort));
+        inner.CopyTo(packet, sizeof(ushort) + bytes.Length);
+        return packet;
+    }
+
+    public static bool ReadTutorial(ref ReadOnlySpan<byte> packet, out string? objective)
+    {
+        objective = null;
+        if (packet.Length < sizeof(ushort))
+            return false;
+        var length = BinaryPrimitives.ReadUInt16LittleEndian(packet);
+        if (length > MaxTutorialBytes || packet.Length < sizeof(ushort) + length)
+            return false;
+        if (length > 0)
+            objective = Encoding.UTF8.GetString(packet.Slice(sizeof(ushort), length));
+        packet = packet[(sizeof(ushort) + length)..];
         return true;
     }
 

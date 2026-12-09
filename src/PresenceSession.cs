@@ -6,7 +6,7 @@ internal interface IHostFarm
 {
     int Id { get; }
     int Scene { get; }
-    FarmView Read(int player, PlayerPose? pose, long now);
+    FarmView Read(int player, PlayerPose? pose, long now, bool includePlot = true);
     bool TryHarvest(int player, int plotId, int index, PlayerPose pose);
     int Sell(int player, int stationId, PlayerPose pose);
     void RemovePlayer(int player);
@@ -15,9 +15,12 @@ internal interface IHostFarm
     bool TryPurchaseUpgrade(UpgradeRequest request) => false;
     TeamWorld Team => default;
     TeamProgress? CaptureProgress() => null;
+    string? CaptureTutorial() => null;
     RootPickup[] CapturePickups(PlayerPose pose, long now) => Array.Empty<RootPickup>();
-    RootHealth[] CaptureRootHealth(WorldQuery query, PlayerPose pose) => Array.Empty<RootHealth>();
-    WorldProjection? ProjectWorld(WorldQuery query, int player, PlayerPose pose, long now) => null;
+    RootHealth[] CaptureRootHealth(int player, WorldQuery query, PlayerPose pose, long now) => Array.Empty<RootHealth>();
+    WorldProjection? ProjectWorld(WorldQuery query, int player, PlayerPose pose, long now, bool includeLoose = true) => null;
+    void AcknowledgeLooseDelta(int player, int ackedRevision) { }
+    LooseRootDelta? CaptureLooseDelta(int player, PlayerPose pose, long now, bool reliableAck = true) => null;
     void MovePlayer(int player, PlayerPose? pose, Guid? catalog) { }
     bool TryInteract(int player, WorldOrder order, PlayerPose pose, Guid catalog, out int quantity)
     {
@@ -30,7 +33,7 @@ internal sealed class PresenceSession : IDisposable
 {
     private enum ActionKind { None, Harvest, Sale, Upgrade, Interaction }
     private const int FeedbackLifetimeMs = 750;
-    private const float FeedbackRange = 64f;
+    private const float FeedbackRange = 256f;
 
     private SessionTransport transport;
     private readonly Guid playerKey;
@@ -42,6 +45,7 @@ internal sealed class PresenceSession : IDisposable
     private readonly Dictionary<int, WorldQuery> worldQueries = new();
     private readonly Dictionary<int, (UpgradeRequest Request, UpgradeOutcome Outcome)> upgradeOrders = new();
     private readonly Queue<(FarmFeedback Effect, long Expires)> feedback = new();
+    private readonly List<FarmFeedback> scratchFeedback = new();
     private Dictionary<int, PlayerSnapshot> players = new();
     private RoomWorld roomWorld;
     private IHostFarm? farm;
@@ -84,6 +88,12 @@ internal sealed class PresenceSession : IDisposable
     public bool IsRestoring => restoring;
     public bool SupportsSharedWorld { get; private set; }
     public bool SupportsPersonalWorld { get; private set; }
+    public bool SupportsTutorial { get; private set; }
+    public bool SupportsLooseDelta { get; private set; }
+    public bool SupportsLooseDeltaAck { get; private set; }
+    public int AppliedLooseRevision { get; set; }
+    public string? TutorialObjective { get; private set; }
+    public LooseRootDelta? LooseDelta { get; private set; }
     public TeamWorldMode HostTeamMode { get; set; }
     public TeamWorld HostTeam { get; private set; }
     public TeamProgress? Progress { get; private set; }
@@ -95,6 +105,7 @@ internal sealed class PresenceSession : IDisposable
     public WorldQuery? Query { get; set; }
     public bool IsInteractionPending => pendingWorldOrder.Sequence != 0;
     public WorldReceipt? LastInteraction { get; private set; }
+    public WorldAction LastWorldAction => lastWorldAction;
     public bool? LastInteractionAccepted => LastInteraction?.Accepted;
     public string? LastInteractionMessage => LastInteraction is not { } receipt ? null : !receipt.Accepted
         ? "The host could not complete that action." : lastWorldAction switch
@@ -125,19 +136,20 @@ internal sealed class PresenceSession : IDisposable
     public bool HasUnconfirmedHarvest => IsHarvestPending || localCarrotsCollected > players.GetValueOrDefault(LocalId).CarrotsCollected;
 
     public static PresenceSession Host(int port, bool loopbackOnly = false) =>
-        new(SessionTransport.Host(port, snapshotsOnly: true, loopbackOnly: loopbackOnly, equipment: true));
+        new(SessionTransport.Host(port, snapshotsOnly: true, loopbackOnly: loopbackOnly, looseDeltaAck: true));
 
     public static PresenceSession Join(string address, int port, string code)
     {
         var key = Guid.NewGuid();
-        return new PresenceSession(SessionTransport.Join(address, port, code, snapshotsOnly: true, playerKey: key, equipment: true), key);
+        return new PresenceSession(SessionTransport.Join(address, port, code, snapshotsOnly: true, playerKey: key, looseDeltaAck: true), key);
     }
 
     public void Rejoin(RoomInvite invite)
     {
         transport.Dispose();
         transport = SessionTransport.Join(invite.Address, invite.Port, invite.Code, snapshotsOnly: true, playerKey: playerKey, resumeId: resumeId,
-            equipment: true);
+            looseDeltaAck: true);
+        AppliedLooseRevision = 0;
         restoring = true;
         RestoreNotice = null;
         pingRequestUntil = 0;
@@ -205,9 +217,27 @@ internal sealed class PresenceSession : IDisposable
         feedback.Enqueue((effect, Environment.TickCount64 + FeedbackLifetimeMs));
     }
 
-    private FarmFeedback[] FeedbackNear(PlayerPose? pose) => pose is { } viewer ? feedback.Select(entry => entry.Effect)
-        .Where(effect => effect.Scene == viewer.Scene && effect.Position.DistanceSquared(viewer) <= FeedbackRange * FeedbackRange)
-        .TakeLast(SharedWorldPacket.MaxFeedback).ToArray() : Array.Empty<FarmFeedback>();
+    private FarmFeedback[] FeedbackNear(PlayerPose? pose)
+    {
+        if (pose is not { } viewer || feedback.Count == 0)
+            return Array.Empty<FarmFeedback>();
+        scratchFeedback.Clear();
+        const float rangeSq = FeedbackRange * FeedbackRange;
+        foreach (var entry in feedback)
+        {
+            var effect = entry.Effect;
+            if (effect.Scene == viewer.Scene && effect.Position.DistanceSquared(viewer) <= rangeSq)
+                scratchFeedback.Add(effect);
+        }
+        if (scratchFeedback.Count == 0)
+            return Array.Empty<FarmFeedback>();
+        var start = Math.Max(0, scratchFeedback.Count - SharedWorldPacket.MaxFeedback);
+        var count = scratchFeedback.Count - start;
+        var result = new FarmFeedback[count];
+        for (var i = 0; i < count; i++)
+            result[i] = scratchFeedback[start + i];
+        return result;
+    }
 
     public void SetFarm(IHostFarm? hostFarm)
     {
@@ -337,6 +367,9 @@ internal sealed class PresenceSession : IDisposable
             supportsWorld = host.WorldSnapshots;
             SupportsSharedWorld = host.SharedWorldSnapshots;
             SupportsPersonalWorld = host.PersonalWorldSnapshots;
+            SupportsTutorial = host.TutorialSnapshots;
+            SupportsLooseDelta = host.LooseDeltaSnapshots;
+            SupportsLooseDeltaAck = host.LooseDeltaAckSnapshots;
             if (host.TryRead(out var packet) && !ReadHostSnapshot(packet, host))
             {
                 failure = "Invalid room data from host.";
@@ -349,7 +382,10 @@ internal sealed class PresenceSession : IDisposable
             var presence = PresencePacket.EncodePlayer(local, restoring ? default : pendingHarvest, supportsWorld ? ping : null,
                 host.FarmSnapshots ? (restoring ? default(SaleRequest) : pendingSale) : null,
                 host.UpgradeSnapshots ? (restoring ? default(UpgradeRequest) : upgrade) : null, equipment: host.EquipmentSnapshots);
-            host.Send(host.SharedWorldSnapshots ? SharedWorldPacket.WriteGuest(presence, Query, restoring ? default : pendingWorldOrder) : presence);
+            var guestPayload = host.SharedWorldSnapshots ? SharedWorldPacket.WriteGuest(presence, Query, restoring ? default : pendingWorldOrder) : presence;
+            if (host.LooseDeltaAckSnapshots)
+                guestPayload = SharedWorldPacket.WriteLooseAck(guestPayload, restoring ? 0 : AppliedLooseRevision);
+            host.Send(guestPayload);
         }
     }
 
@@ -363,7 +399,13 @@ internal sealed class PresenceSession : IDisposable
         TeamProgress? progress = null;
         var pickups = Array.Empty<RootPickup>();
         var effects = Array.Empty<FarmFeedback>();
+        string? tutorialObjective = null;
+        LooseRootDelta? looseDelta = null;
         WorldProjection? projection = null;
+        if (host.LooseDeltaSnapshots && !SharedWorldPacket.ReadLooseDelta(ref packet, out looseDelta, host.LooseDeltaAckSnapshots))
+            return false;
+        if (host.TutorialSnapshots && !SharedWorldPacket.ReadTutorial(ref packet, out tutorialObjective))
+            return false;
         if (host.FeedbackSnapshots && !SharedWorldPacket.ReadFeedback(ref packet, out effects))
             return false;
         if (host.PersonalWorldSnapshots && !SharedWorldPacket.ReadTeam(packet, out packet, out team, out progress, out pickups))
@@ -441,6 +483,8 @@ internal sealed class PresenceSession : IDisposable
         HostTeam = team;
         Progress = progress;
         Pickups = pickups;
+        TutorialObjective = tutorialObjective;
+        LooseDelta = looseDelta;
         Feedback = effects;
         return true;
     }
@@ -472,7 +516,9 @@ internal sealed class PresenceSession : IDisposable
                 ReadOnlySpan<byte> data = packet;
                 WorldQuery? query = null;
                 var worldOrder = default(WorldOrder);
-                if ((guest.SharedWorldSnapshots && !SharedWorldPacket.ReadGuest(data, out data, out query, out worldOrder, guest.PersonalWorldSnapshots)) ||
+                var looseAck = 0;
+                if ((guest.LooseDeltaAckSnapshots && !SharedWorldPacket.ReadLooseAck(ref data, out looseAck)) ||
+                    (guest.SharedWorldSnapshots && !SharedWorldPacket.ReadGuest(data, out data, out query, out worldOrder, guest.PersonalWorldSnapshots)) ||
                     !PresencePacket.TryDecodePlayer(data, guest.WorldSnapshots, guest.FarmSnapshots, guest.UpgradeSnapshots,
                     out var player, out var request, out var ping, out var sale, out var upgrade, allowEquipment: guest.EquipmentSnapshots))
                 {
@@ -489,6 +535,8 @@ internal sealed class PresenceSession : IDisposable
                     worldQueries[guest.Id] = query;
                 else
                     worldQueries.Remove(guest.Id);
+                if (guest.LooseDeltaAckSnapshots && activeFarm != null && looseAck > 0)
+                    activeFarm.AcknowledgeLooseDelta(guest.Id, looseAck);
                 AcceptInteraction(guest.Id, worldOrder, player.Pose, activeFarm, query);
                 if (ping > lastPingByPlayer.GetValueOrDefault(guest.Id) && player.Pose is { } pose)
                 {
@@ -519,7 +567,7 @@ internal sealed class PresenceSession : IDisposable
             connections.Add(id, guest);
         AssignAvatarColors();
 
-        localFarm = activeFarm?.Read(SessionTransport.HostId, local.Pose, now);
+        localFarm = activeFarm?.Read(SessionTransport.HostId, local.Pose, now, includePlot: false);
         Feedback = FeedbackNear(local.Pose);
         RefreshUpgradeView(activeFarm, offers);
         if (online.Count == 0)
@@ -531,6 +579,8 @@ internal sealed class PresenceSession : IDisposable
         byte[]? worldRoster = null;
         byte[]? worldRosterWithHistory = null;
         byte[]? worldRosterWithEquipment = null;
+        var cachedProgress = activeFarm?.CaptureProgress();
+        var cachedTutorial = activeFarm?.CaptureTutorial();
         foreach (var guest in online.Values)
         {
             var presence = guest.EquipmentSnapshots ? (rosterWithEquipment ??= PresencePacket.EncodeRoster(players, RoomCarrotsCollected, Bed, zones, equipment: true))
@@ -544,18 +594,18 @@ internal sealed class PresenceSession : IDisposable
                 var world = roomWorld;
                 if (activeFarm != null)
                 {
-                    var view = activeFarm.Read(guest.Id, players[guest.Id].Pose, now);
+                    var view = activeFarm.Read(guest.Id, players[guest.Id].Pose, now, includePlot: !guest.SharedWorldSnapshots);
                     world = world with { NativeBed = view.Plot, CanPickNative = view.CanHarvest, Farm = view.Status };
                 }
                 SendWorld(guest, activeFarm, WorldPacket.Encode(presence, world, receipt, upgrades,
-                    fieldHistory: guest.FeedbackSnapshots), now);
+                    fieldHistory: guest.FeedbackSnapshots), now, cachedProgress, cachedTutorial);
             }
             else if (guest.WorldSnapshots)
             {
                 var packet = guest.EquipmentSnapshots ? (worldRosterWithEquipment ??= WorldPacket.Encode(presence, roomWorld, fieldHistory: true))
                     : guest.FeedbackSnapshots ? (worldRosterWithHistory ??= WorldPacket.Encode(presence, roomWorld, fieldHistory: true))
                     : (worldRoster ??= WorldPacket.Encode(presence, roomWorld));
-                SendWorld(guest, null, packet, now);
+                SendWorld(guest, null, packet, now, null, null);
             }
             else
                 guest.Send(presence);
@@ -585,7 +635,8 @@ internal sealed class PresenceSession : IDisposable
         }
     }
 
-    private void SendWorld(SessionTransport.Peer guest, IHostFarm? activeFarm, byte[] presence, long now)
+    private void SendWorld(SessionTransport.Peer guest, IHostFarm? activeFarm, byte[] presence, long now,
+        TeamProgress? sharedProgress, string? sharedTutorial)
     {
         if (!guest.SharedWorldSnapshots)
         {
@@ -594,19 +645,23 @@ internal sealed class PresenceSession : IDisposable
         }
         var pose = players[guest.Id].Pose;
         var projection = worldQueries.TryGetValue(guest.Id, out var query) && pose is { } player
-            ? activeFarm?.ProjectWorld(query, guest.Id, player, now) : null;
+            ? activeFarm?.ProjectWorld(query, guest.Id, player, now, includeLoose: !guest.LooseDeltaSnapshots) : null;
         var team = activeFarm?.Team ?? new TeamWorld(HostTeamMode);
-        var progress = guest.PersonalWorldSnapshots && projection != null ? activeFarm?.CaptureProgress() : null;
+        var progress = guest.PersonalWorldSnapshots && projection != null ? sharedProgress : null;
         if (guest.PersonalWorldSnapshots && progress == null)
             projection = null;
         if (guest.RootHealthSnapshots && projection != null)
-            projection = projection with { RootHealth = activeFarm!.CaptureRootHealth(query!, pose!.Value) };
+            projection = projection with { RootHealth = activeFarm!.CaptureRootHealth(guest.Id, query!, pose!.Value, now) };
         var packet = SharedWorldPacket.WriteHost(presence, projection, worldReceipts.GetValueOrDefault(guest.Id));
         if (guest.PersonalWorldSnapshots)
             packet = SharedWorldPacket.WriteTeam(packet, team, progress,
                 progress != null ? activeFarm!.CapturePickups(pose!.Value, now) : Array.Empty<RootPickup>());
         if (guest.FeedbackSnapshots)
             packet = SharedWorldPacket.WriteFeedback(packet, FeedbackNear(pose));
+        if (guest.TutorialSnapshots)
+            packet = SharedWorldPacket.WriteTutorial(packet, sharedTutorial);
+        if (guest.LooseDeltaSnapshots)
+            packet = SharedWorldPacket.WriteLooseDelta(packet, projection != null ? activeFarm?.CaptureLooseDelta(guest.Id, pose!.Value, now, guest.LooseDeltaAckSnapshots) : null, guest.LooseDeltaAckSnapshots);
         guest.Send(packet);
     }
 
@@ -645,7 +700,17 @@ internal sealed class PresenceSession : IDisposable
 
         saleReceipts[id] = new SaleReceipt(request.Sequence, 0);
         if (activeFarm != null && request.FarmId == activeFarm.Id && pose is { } player)
-            saleReceipts[id] = new SaleReceipt(request.Sequence, activeFarm.Sell(id, request.StationId, player));
+        {
+            ActingGuest = id;
+            try
+            {
+                saleReceipts[id] = new SaleReceipt(request.Sequence, activeFarm.Sell(id, request.StationId, player));
+            }
+            finally
+            {
+                ActingGuest = 0;
+            }
+        }
     }
 
     private void AcceptInteraction(int id, WorldOrder order, PlayerPose? pose, IHostFarm? activeFarm, WorldQuery? query)
@@ -735,7 +800,17 @@ internal sealed class PresenceSession : IDisposable
         // Acknowledge a rejected request too, so the guest can immediately try another carrot.
         players[id] = player with { LastHarvestRequest = request.Sequence };
         if (player.Pose is { } pose)
-            ApplyHarvest(id, request.BedId, request.CarrotIndex, pose, harvestNative, activeFarm);
+        {
+            ActingGuest = id;
+            try
+            {
+                ApplyHarvest(id, request.BedId, request.CarrotIndex, pose, harvestNative, activeFarm);
+            }
+            finally
+            {
+                ActingGuest = 0;
+            }
+        }
     }
 
     private bool ApplyHarvest(int id, int bedId, int index, PlayerPose pose, Func<int, PlayerPose, bool>? harvestNative, IHostFarm? activeFarm)

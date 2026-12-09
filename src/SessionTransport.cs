@@ -16,7 +16,7 @@ internal sealed class SessionTransport : IDisposable
     public const int MaxPlayers = 16;
     public const int HostId = 0;
     public const int ResumeWindowMs = 120_000;
-    private const int MaxClientFrame = 1024;
+    private const int MaxClientFrame = 4096;
     private const int MaxHostFrame = 8 * 1024 * 1024;
     private const int MaxWorldFrame = 4096;
     private const int MaxHandshakes = 4;
@@ -35,6 +35,9 @@ internal sealed class SessionTransport : IDisposable
     private static readonly byte[] FeedbackProtocol = { (byte)'Q', (byte)'C', (byte)'C', 11 };
     private static readonly byte[] RootHealthProtocol = { (byte)'Q', (byte)'C', (byte)'C', 12 };
     private static readonly byte[] EquipmentProtocol = { (byte)'Q', (byte)'C', (byte)'C', 13 };
+    private static readonly byte[] TutorialProtocol = { (byte)'Q', (byte)'C', (byte)'C', 14 };
+    private static readonly byte[] LooseDeltaProtocol = { (byte)'Q', (byte)'C', (byte)'C', 15 };
+    private static readonly byte[] LooseDeltaAckProtocol = { (byte)'Q', (byte)'C', (byte)'C', 16 };
 
     private readonly CancellationTokenSource stopped = new();
     private readonly ConcurrentDictionary<int, Peer> peers = new();
@@ -50,6 +53,9 @@ internal sealed class SessionTransport : IDisposable
     private readonly bool feedback;
     private readonly bool rootHealth;
     private readonly bool equipment;
+    private readonly bool tutorial;
+    private readonly bool looseDelta;
+    private readonly bool looseDeltaAck;
     private TcpListener? listener;
     private int guestCount;
     private int nextId;
@@ -63,10 +69,14 @@ internal sealed class SessionTransport : IDisposable
     public ICollection<Peer> Peers => peers.Values;
 
     private SessionTransport(bool snapshotsOnly, bool zoneSnapshots, bool worldSnapshots, bool farmSnapshots, bool upgradeSnapshots,
-        bool sharedWorld, bool personalWorld, bool feedback, bool rootHealth, bool equipment)
+        bool sharedWorld, bool personalWorld, bool feedback, bool rootHealth, bool equipment, bool tutorial, bool looseDelta,
+        bool looseDeltaAck)
     {
         this.snapshotsOnly = snapshotsOnly;
-        this.equipment = snapshotsOnly && equipment;
+        this.looseDeltaAck = snapshotsOnly && looseDeltaAck;
+        this.looseDelta = snapshotsOnly && (looseDelta || this.looseDeltaAck);
+        this.tutorial = snapshotsOnly && (tutorial || this.looseDelta);
+        this.equipment = snapshotsOnly && (equipment || this.tutorial);
         this.rootHealth = snapshotsOnly && (rootHealth || this.equipment);
         this.feedback = snapshotsOnly && (feedback || this.rootHealth);
         this.personalWorld = snapshotsOnly && (personalWorld || this.feedback);
@@ -79,7 +89,8 @@ internal sealed class SessionTransport : IDisposable
 
     public static SessionTransport Host(int port, bool snapshotsOnly = false, bool loopbackOnly = false,
         bool zoneSnapshots = false, bool worldSnapshots = false, bool farmSnapshots = false, bool upgradeSnapshots = false,
-        bool sharedWorld = false, bool personalWorld = false, bool feedback = false, bool rootHealth = false, bool equipment = false)
+        bool sharedWorld = false, bool personalWorld = false, bool feedback = false, bool rootHealth = false, bool equipment = false,
+        bool tutorial = false, bool looseDelta = false, bool looseDeltaAck = false)
     {
         using var key = RSA.Create(2048);
         var request = new CertificateRequest("CN=Quadrillion Carrots Coop", key,
@@ -106,7 +117,7 @@ internal sealed class SessionTransport : IDisposable
         }
 
         var transport = new SessionTransport(snapshotsOnly, zoneSnapshots, worldSnapshots, farmSnapshots, upgradeSnapshots,
-            sharedWorld, personalWorld, feedback, rootHealth, equipment)
+            sharedWorld, personalWorld, feedback, rootHealth, equipment, tutorial, looseDelta, looseDeltaAck)
         {
             listener = server,
             localId = HostId,
@@ -119,7 +130,7 @@ internal sealed class SessionTransport : IDisposable
     public static SessionTransport Join(string address, int port, string code, bool snapshotsOnly = false,
         bool zoneSnapshots = false, bool worldSnapshots = false, bool farmSnapshots = false, bool upgradeSnapshots = false,
         Guid playerKey = default, int resumeId = 0, bool personalWorld = false, bool feedback = false, bool rootHealth = false,
-        bool equipment = false)
+        bool equipment = false, bool tutorial = false, bool looseDelta = false, bool looseDeltaAck = false)
     {
         var invite = Convert.FromBase64String(code.Trim().Replace('-', '+').Replace('_', '/'));
         if (invite.Length != FingerprintLength + SecretLength)
@@ -127,7 +138,8 @@ internal sealed class SessionTransport : IDisposable
 
         var transport = new SessionTransport(snapshotsOnly, zoneSnapshots, worldSnapshots, farmSnapshots, upgradeSnapshots,
             playerKey != Guid.Empty, personalWorld && playerKey != Guid.Empty, feedback && playerKey != Guid.Empty,
-            rootHealth && playerKey != Guid.Empty, equipment && playerKey != Guid.Empty);
+            rootHealth && playerKey != Guid.Empty, equipment && playerKey != Guid.Empty, tutorial && playerKey != Guid.Empty,
+            looseDelta && playerKey != Guid.Empty, looseDeltaAck && playerKey != Guid.Empty);
         _ = transport.JoinAsync(address.Trim(), port, invite, playerKey, resumeId);
         return transport;
     }
@@ -294,6 +306,9 @@ internal sealed class SessionTransport : IDisposable
     private byte ReadVersion(ReadOnlySpan<byte> hello, byte[] protocol)
     {
         if (hello.SequenceEqual(protocol)) return protocol[3];
+        if (looseDeltaAck && hello.SequenceEqual(LooseDeltaAckProtocol)) return LooseDeltaAckProtocol[3];
+        if (looseDelta && hello.SequenceEqual(LooseDeltaProtocol)) return LooseDeltaProtocol[3];
+        if (tutorial && hello.SequenceEqual(TutorialProtocol)) return TutorialProtocol[3];
         if (equipment && hello.SequenceEqual(EquipmentProtocol)) return EquipmentProtocol[3];
         if (rootHealth && hello.SequenceEqual(RootHealthProtocol)) return RootHealthProtocol[3];
         if (feedback && hello.SequenceEqual(FeedbackProtocol)) return FeedbackProtocol[3];
@@ -315,7 +330,9 @@ internal sealed class SessionTransport : IDisposable
             (version >= PersonalWorldProtocol[3] ? SharedWorldPacket.MaxTeamSize : 0) +
             (version >= FeedbackProtocol[3] ? SharedWorldPacket.MaxFeedbackSize : 0) +
             (version >= RootHealthProtocol[3] ? SharedWorldPacket.MaxRootHealthSize : 0) +
-            (version >= EquipmentProtocol[3] ? MaxPlayers * PresencePacket.AvatarRosterSize : 0);
+            (version >= EquipmentProtocol[3] ? MaxPlayers * PresencePacket.AvatarRosterSize : 0) +
+            (version >= TutorialProtocol[3] ? SharedWorldPacket.MaxTutorialSize : 0) +
+            (version >= LooseDeltaProtocol[3] ? SharedWorldPacket.MaxLooseDeltaSize : 0);
     }
 
     private async Task JoinAsync(string address, int port, byte[] invite, Guid playerKey, int resumeId)
@@ -324,7 +341,13 @@ internal sealed class SessionTransport : IDisposable
         {
             using var timeout = HandshakeTimeout();
             // Retry older snapshot versions only if the host rejects the handshake before assigning an ID.
-            var accepted = equipment && await TryJoinAsync(address, port, invite, EquipmentProtocol, timeout.Token, playerKey, resumeId).ConfigureAwait(false);
+            var accepted = looseDeltaAck && await TryJoinAsync(address, port, invite, LooseDeltaAckProtocol, timeout.Token, playerKey, resumeId).ConfigureAwait(false);
+            if (!accepted && looseDelta)
+                accepted = await TryJoinAsync(address, port, invite, LooseDeltaProtocol, timeout.Token, playerKey, resumeId).ConfigureAwait(false);
+            if (!accepted && tutorial)
+                accepted = await TryJoinAsync(address, port, invite, TutorialProtocol, timeout.Token, playerKey, resumeId).ConfigureAwait(false);
+            if (!accepted && equipment)
+                accepted = await TryJoinAsync(address, port, invite, EquipmentProtocol, timeout.Token, playerKey, resumeId).ConfigureAwait(false);
             if (!accepted && rootHealth)
                 accepted = await TryJoinAsync(address, port, invite, RootHealthProtocol, timeout.Token, playerKey, resumeId).ConfigureAwait(false);
             if (!accepted && feedback)
@@ -480,6 +503,9 @@ internal sealed class SessionTransport : IDisposable
         public bool FeedbackSnapshots => version >= FeedbackProtocol[3];
         public bool RootHealthSnapshots => version >= RootHealthProtocol[3];
         public bool EquipmentSnapshots => version >= EquipmentProtocol[3];
+        public bool TutorialSnapshots => version >= TutorialProtocol[3];
+        public bool LooseDeltaSnapshots => version >= LooseDeltaProtocol[3];
+        public bool LooseDeltaAckSnapshots => version >= LooseDeltaAckProtocol[3];
         public bool IsOpen => Volatile.Read(ref closed) == 0;
         public bool TryRead([NotNullWhen(true)] out byte[]? payload) => incoming.Reader.TryRead(out payload);
 

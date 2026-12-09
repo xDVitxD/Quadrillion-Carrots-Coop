@@ -69,21 +69,26 @@ internal sealed class ZoneCatalog
         if (!Matches(snapshot))
             return;
 
-        for (var index = 0; index < zones.Length; index++)
+        bool progressed;
+        do
         {
-            var zone = zones[index];
-            if (zone.IsUnlocked || (snapshot.Unlocked & (1UL << index)) == 0)
-                continue;
-
-            // Preserve a traversable route from zones already open in the guest's world.
-            foreach (var gate in zone._gates)
+            progressed = false;
+            for (var index = 0; index < zones.Length; index++)
             {
-                if (gate == null || gate.IsDemoLocked || !gate.HasUnlockedZone)
+                var zone = zones[index];
+                if (zone.IsUnlocked || (snapshot.Unlocked & (1UL << index)) == 0)
                     continue;
 
-                zone.Unlock(0f);
-                break;
+                foreach (var gate in zone._gates)
+                {
+                    if (gate == null || gate.IsDemoLocked || !gate.HasUnlockedZone)
+                        continue;
+
+                    zone.Unlock(0f);
+                    progressed = true;
+                    break;
+                }
             }
-        }
+        } while (progressed);
     }
 }

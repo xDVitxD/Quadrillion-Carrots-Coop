@@ -65,9 +65,11 @@ internal sealed class NativeFarmUpgrades
     public TeamProgress Capture()
     {
         var inventory = world.Inventory;
+        var captured = new ushort[levels.Length];
+        for (var i = 0; i < levels.Length; i++)
+            captured[i] = (ushort)Math.Clamp(levels[i].CurrentLevel, 0, levels[i].MaxLevel);
         return new TeamProgress(Math.Max(0, inventory.Keys.Value), Math.Max(0, inventory.Mandragoras.Value),
-            Math.Max(0, inventory.UltimatePoints.Value), ReadRequirements(),
-            levels.Select(upgrade => (ushort)Math.Clamp(upgrade.CurrentLevel, 0, upgrade.MaxLevel)).ToArray());
+            Math.Max(0, inventory.UltimatePoints.Value), ReadRequirements(), captured);
     }
 
     public int IndexOf(Upgrade upgrade) => Array.FindIndex(levels, item => item.Pointer == upgrade.Pointer);

@@ -52,7 +52,7 @@
 3. Double-click **`Install.bat`** (or run the following in PowerShell from the game folder):
 
    ```
-   powershell -NoProfile -ExecutionPolicy Bypass -File .\QuadrillionCarrotsCoop\Install.ps1
+   powershell -NoProfile -ExecutionPolicy Bypass -File .\QuadrillionCarrotsCoop\scripts\Install.ps1
    
    ```
 
@@ -61,7 +61,7 @@
 > Running `Install.bat` again updates the plugin and backs up the previous version to `BepInEx\QuadrillionCarrotsCoop.previous`. To roll back an update, run:
 >
 > ```
-> powershell -NoProfile -ExecutionPolicy Bypass -File .\QuadrillionCarrotsCoop\Install.ps1 -Rollback
+> powershell -NoProfile -ExecutionPolicy Bypass -File .\QuadrillionCarrotsCoop\scripts\Install.ps1 -Rollback
 > 
 > ```
 
@@ -71,7 +71,8 @@ All launchers are located inside the `QuadrillionCarrotsCoop` folder and can be 
 
 | File | Description | 
 | ----- | ----- | 
-| **`Install.bat`** | Install or update the mod | 
+| **`Install.bat`** | Install or rebuild the mod |
+| **`Update.bat`** | Auto-update to the latest GitHub Release | 
 | **`Launch-Coop.bat`** | Standard launch with the co-op profile (`default`) | 
 | **`Host-LAN.bat`** | Launch a host room for a local network (LAN) | 
 | **`Guest-LAN.bat`** | Launch a temporary guest world to join a LAN room | 
@@ -89,7 +90,7 @@ All launchers are located inside the `QuadrillionCarrotsCoop` folder and can be 
 * **Local Network (LAN):** Run once in an elevated (Administrator) PowerShell:
 
   ```
-  powershell -NoProfile -ExecutionPolicy Bypass -File .\QuadrillionCarrotsCoop\Install.ps1 -AllowHostingOnPrivateNetwork
+  powershell -NoProfile -ExecutionPolicy Bypass -File .\QuadrillionCarrotsCoop\scripts\Install.ps1 -AllowHostingOnPrivateNetwork
   
   ```
 

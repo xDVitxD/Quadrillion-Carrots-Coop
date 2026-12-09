@@ -25,6 +25,8 @@ internal sealed class TeamFarm : IHostFarm, IDisposable
     private readonly FarmTools tools;
     private readonly Dictionary<int, PlayerPlot> plots = new();
     private readonly Dictionary<int, Backpack> backpacks = new();
+    private static int activeGuestScopes;
+    internal static bool IsInGuestScope => activeGuestScopes > 0;
 
     private sealed class Backpack
     {
@@ -61,6 +63,7 @@ internal sealed class TeamFarm : IHostFarm, IDisposable
             inventory.CarrotsByField = backpack.Fields;
             inventory.SpawnPoint = aim;
             roots.PickupTarget = aim;
+            activeGuestScopes++;
         }
 
         public void Dispose()
@@ -71,6 +74,7 @@ internal sealed class TeamFarm : IHostFarm, IDisposable
             inventory.SpawnPoint = hostSpawn;
             inventory._nextFullInventoryWarningTime = hostWarning;
             roots.PickupTarget = null;
+            activeGuestScopes = Math.Max(0, activeGuestScopes - 1);
         }
     }
 
@@ -119,7 +123,7 @@ internal sealed class TeamFarm : IHostFarm, IDisposable
 
     public bool IsCurrent(WorldService? current) => current != null && current.Pointer == world.Pointer && current.GameplaySceneIndex == Scene;
 
-    public FarmView Read(int player, PlayerPose? pose, long now)
+    public FarmView Read(int player, PlayerPose? pose, long now, bool includePlot = true)
     {
         if (player == SessionTransport.HostId && IsReady)
         {
@@ -134,9 +138,12 @@ internal sealed class TeamFarm : IHostFarm, IDisposable
         var capacity = inventory.Carrots.Max;
         if (pose is { } position && position.Scene == Scene)
         {
-            var plot = ReadPlot(player, position, now);
-            bed = plot.Bed;
-            canHarvest = plot.Native?.CanHarvestWithSpace(inventory.SpawnBox || carrots < capacity) == true;
+            if (includePlot)
+            {
+                var plot = ReadPlot(player, position, now);
+                bed = plot.Bed;
+                canHarvest = plot.Native?.CanHarvestWithSpace(inventory.SpawnBox || carrots < capacity) == true;
+            }
             station = FindStation(position);
         }
         else
@@ -205,6 +212,7 @@ internal sealed class TeamFarm : IHostFarm, IDisposable
         tools.RemovePlayer(player);
         actors.RemovePlayer(player);
         Streaming.Remove(player);
+        roots.ResetGuestDelta(player);
     }
 
     public void ForgetPlayer(int player)
@@ -242,14 +250,20 @@ internal sealed class TeamFarm : IHostFarm, IDisposable
 
     public TeamProgress? CaptureProgress() => upgrades?.Capture();
 
+    public string? CaptureTutorial() => world.Tutorial?.Objective;
+
     public RootPickup[] CapturePickups(PlayerPose pose, long now) => roots.CapturePickups(pose, now);
 
-    public RootHealth[] CaptureRootHealth(WorldQuery query, PlayerPose pose) => roots.CaptureHealth(query, pose);
+    public RootHealth[] CaptureRootHealth(int player, WorldQuery query, PlayerPose pose, long now) => roots.CaptureHealth(player, query, pose, now);
 
     public bool TryPurchaseUpgrade(UpgradeRequest request) => request.FarmId == Id && upgrades?.TryPurchase(request) == true;
 
-    public WorldProjection? ProjectWorld(WorldQuery query, int player, PlayerPose pose, long now) => catalog?.Capture(query) is { } projection
-        ? projection with { Actors = actors.Capture(player, pose, now), LooseRoots = roots.Capture(pose, now) } : null;
+    public WorldProjection? ProjectWorld(WorldQuery query, int player, PlayerPose pose, long now, bool includeLoose = true) => catalog?.Capture(query, now) is { } projection
+        ? projection with { Actors = actors.Capture(player, pose, now), LooseRoots = includeLoose ? roots.Capture(pose, now) : Array.Empty<LooseRoot>() } : null;
+
+    public void AcknowledgeLooseDelta(int player, int ackedRevision) => roots.AcknowledgeDelta(player, ackedRevision);
+
+    public LooseRootDelta CaptureLooseDelta(int player, PlayerPose pose, long now, bool reliableAck = true) => roots.CaptureDelta(player, pose, now, reliableAck);
 
     public FarmActors Actors => actors;
 

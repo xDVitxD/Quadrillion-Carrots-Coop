@@ -27,6 +27,13 @@ internal sealed class NativeWorldCatalog
     private readonly ToolPurchaseSlot[] toolPurchases;
     private readonly CarrotManagerBurst[] managers;
     private readonly ToolType[] tools = Enum.GetValues<ToolType>();
+    private long cachedAt;
+    private ulong cachedGates;
+    private ulong cachedStations;
+    private ulong cachedTools;
+    private ulong cachedTeleports;
+    private SpecialProgress cachedSpecial;
+    private TeleportOffering[] cachedOfferings = Array.Empty<TeleportOffering>();
 
     private NativeWorldCatalog(WorldService world, Guid id, Gate[] gates, SellPoint[] stations, Teleport[] teleports,
         CarrotManagerBurst[] managers, TeleportStone[] stones, TeleportPurchasable[] teleportPurchases,
@@ -141,10 +148,33 @@ internal sealed class NativeWorldCatalog
         return "/" + string.Join('/', names);
     }
 
-    public WorldProjection? Capture(WorldQuery query)
+    public WorldProjection? Capture(WorldQuery query, long now = 0)
     {
         if (query.Catalog != Id)
             return null;
+        if (now == 0)
+            now = Environment.TickCount64;
+        if (now >= cachedAt)
+        {
+            cachedAt = now + 75;
+            cachedSpecial = new SpecialProgress(Mask(stones, stone => stone != null && stone.IsActivated),
+                Mask(teleportPurchases, purchase => purchase != null && purchase._isPurchased),
+                Mask(greatGates, gate => gate != null && gate.IsOpen), Mask(specialZones, zone => zone != null && zone.IsUnlocked),
+                Mask(fieldKeys, key => key != null && key.IsCollected), Mask(fieldKeys, key => key != null && key._isUnlocked),
+                Mask(chainStones, stone => stone != null && stone.IsActivated));
+            var offerings = new List<TeleportOffering>();
+            for (var index = 0; index < teleportPurchases.Length; index++)
+            {
+                var purchase = teleportPurchases[index];
+                if (purchase != null && !purchase._isPurchased && purchase._mandragoraCount > 0)
+                    offerings.Add(new TeleportOffering((byte)index, purchase._mandragoraCount));
+            }
+            cachedOfferings = offerings.ToArray();
+            cachedGates = Mask(gates, gate => gate != null && gate.IsUnlocked);
+            cachedStations = Mask(stations, station => station != null && station.IsUnlocked);
+            cachedTools = Mask(tools, tool => world.Tools.IsUnlocked(tool));
+            cachedTeleports = Mask(teleports, tele => tele != null && tele._isUnlocked);
+        }
         var pages = new List<RootPage>(query.Pages.Length);
         foreach (var id in query.Pages)
         {
@@ -154,21 +184,8 @@ internal sealed class NativeWorldCatalog
                 ? native.ToArray() : Array.Empty<ulong>();
             pages.Add(new RootPage(id, words));
         }
-        var special = new SpecialProgress(Mask(stones, stone => stone != null && stone.IsActivated),
-            Mask(teleportPurchases, purchase => purchase != null && purchase._isPurchased),
-            Mask(greatGates, gate => gate != null && gate.IsOpen), Mask(specialZones, zone => zone != null && zone.IsUnlocked),
-            Mask(fieldKeys, key => key != null && key.IsCollected), Mask(fieldKeys, key => key != null && key._isUnlocked),
-            Mask(chainStones, stone => stone != null && stone.IsActivated));
-        var offerings = new List<TeleportOffering>();
-        for (var index = 0; index < teleportPurchases.Length; index++)
-        {
-            var purchase = teleportPurchases[index];
-            if (purchase != null && !purchase._isPurchased && purchase._mandragoraCount > 0)
-                offerings.Add(new TeleportOffering((byte)index, purchase._mandragoraCount));
-        }
-        return new WorldProjection(Id, Mask(gates, gate => gate != null && gate.IsUnlocked),
-            Mask(stations, station => station != null && station.IsUnlocked), Mask(tools, tool => world.Tools.IsUnlocked(tool)),
-            Mask(teleports, tele => tele != null && tele._isUnlocked), pages.ToArray(), special, Offerings: offerings.ToArray());
+        return new WorldProjection(Id, cachedGates, cachedStations, cachedTools, cachedTeleports,
+            pages.ToArray(), cachedSpecial, Offerings: cachedOfferings);
     }
 
     private static ulong Mask<T>(T[] items, Func<T, bool> unlocked)
@@ -201,7 +218,7 @@ internal sealed class NativeWorldCatalog
         Open(teleportPurchases, state.Special.TeleportPurchases, purchase => !purchase._isPurchased, ApplyTeleportPurchase);
         Open(greatGates, state.Special.GreatGates, gate => !gate.IsOpen, gate => gate.RestoreOpen());
         Open(specialZones, state.Special.Zones, zone => !zone.IsUnlocked, zone => zone.Unlock(0f));
-        Open(gates, state.Gates, gate => !gate.IsUnlocked && !gate.IsDemoLocked && gate.HasUnlockedZone, gate => gate.UnlockInstantly());
+        Open(gates, state.Gates, gate => !gate.IsUnlocked && !gate.IsDemoLocked, gate => gate.UnlockInstantly());
         Open(stations, state.Stations, station => !station.IsUnlocked && station.Zone is not { IsUnlocked: false }, station => station.UnlockInstantly());
         Open(teleports, state.Teleports, tele => !tele._isUnlocked, tele => tele.CompleteUnlock());
         for (var index = 0; index < tools.Length; index++)
@@ -272,10 +289,10 @@ internal sealed class NativeWorldCatalog
         var targets = Targets(order.Action);
         if (order.Target >= targets.Length || targets[order.Target] is not Behaviour item || item == null || !item.isActiveAndEnabled)
             return false;
-        return item switch
+        var ok = item switch
         {
             Gate gate when !gate.IsUnlocked && !gate.IsDemoLocked && gate.HasUnlockedZone =>
-                Use(gate.InteractPosition, gate.CanInteract, gate.Interact, pose) && (gate.IsUnlocked || !gate.CanInteract(world.Player.gameObject)),
+                UseGate(gate, pose),
             SellPoint point when order.Action == WorldAction.BuyStation && !point.IsUnlocked && !point.IsPurchased && point.Zone is not { IsUnlocked: false } =>
                 Use(point.InteractPosition, point.CanInteract, point.Interact, pose) && point.IsPurchased,
             ToolPickup pickup when !world.Tools.IsUnlocked(pickup.Tool) =>
@@ -290,6 +307,22 @@ internal sealed class NativeWorldCatalog
             FieldKeyPillar key when !key.IsCollected => ClaimKey(key, pose),
             _ => false
         };
+        if (ok)
+            cachedAt = 0;
+        return ok;
+    }
+
+    private bool UseGate(Gate gate, PlayerPose pose)
+    {
+        if (!IsNear(pose, gate.InteractPosition) || world.Player == null)
+            return false;
+        if (gate.CanInteract(world.Player.gameObject))
+        {
+            gate.Interact(new InteractionData(world.Player.gameObject, default));
+            if (gate.IsUnlocked || !gate.CanInteract(world.Player.gameObject))
+                return true;
+        }
+        return false;
     }
 
     public void CheckTriggers(PlayerPose pose)
@@ -301,12 +334,20 @@ internal sealed class NativeWorldCatalog
         foreach (var trigger in zoneTriggers)
         {
             if (trigger != null && trigger._zone is { IsUnlocked: false } && Contains(trigger, body))
+            {
                 trigger.TryUnlock(playerCollider);
+                if (trigger._zone.IsUnlocked)
+                    cachedAt = 0;
+            }
         }
         foreach (var trigger in gateTriggers)
         {
             if (trigger != null && trigger._gate is { IsActivated: true, IsOpen: false } && Contains(trigger, body))
+            {
                 trigger.TryOpen(playerCollider);
+                if (trigger._gate.IsOpen)
+                    cachedAt = 0;
+            }
         }
     }
 
@@ -343,5 +384,11 @@ internal sealed class NativeWorldCatalog
         return true;
     }
 
-    internal static bool IsNear(PlayerPose pose, Vector3 location) => new BedPosition(location.x, location.y, location.z).DistanceSquared(pose) <= 9f;
+    internal static bool IsNear(PlayerPose pose, Vector3 location)
+    {
+        var dx = location.x - pose.X;
+        var dy = location.y - (pose.Y + 1.0f);
+        var dz = location.z - pose.Z;
+        return dx * dx + dy * dy + dz * dz <= 20.25f;
+    }
 }
