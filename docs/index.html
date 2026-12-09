@@ -1,0 +1,704 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Quadrillion Carrots Coop Mod — Online Multiplayer (LAN, Internet, No Steam / Offline)</title>
+  <meta name="description" content="Unofficial fan-made online co-op multiplayer mod for Quadrillion Carrots (Build 27146853). Up to 16 players over LAN or Internet. Works without Steam — supports offline LAN-only play and pirated/non-Steam copies. Кооперативный онлайн-мод без Steam, работает по локальной сети и на пиратке.">
+  <meta name="keywords" content="Quadrillion Carrots coop, Quadrillion Carrots multiplayer mod, Quadrillion Carrots online mod, Quadrillion Carrots LAN, Quadrillion Carrots no steam, Quadrillion Carrots пиратка по сети, Quadrillion Carrots кооператив мод, Build 27146853, BepInEx">
+  <meta name="robots" content="index, follow">
+  <link rel="canonical" href="https://quadcarrots.coop.vitdv.ru/">
+
+  <!-- Open Graph / Social -->
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://quadcarrots.coop.vitdv.ru/">
+  <meta property="og:title" content="Quadrillion Carrots Coop — 1–16 Player Online Mod (No Steam Required)">
+  <meta property="og:description" content="Fan-made co-op mod for Quadrillion Carrots (Build 27146853). Synced team farm for up to 16 players. Works outside Steam: offline LAN, direct Internet, and non-Steam/pirated builds supported.">
+  <meta property="og:image" content="https://quadcarrots.coop.vitdv.ru/screenshots/FriendWorking.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Quadrillion Carrots Coop — Online Multiplayer Mod">
+  <meta name="twitter:description" content="1–16 player co-op mod for Quadrillion Carrots (Build 27146853). No Steam required — works offline over LAN, via Internet, and on pirated copies.">
+  <meta name="twitter:image" content="https://quadcarrots.coop.vitdv.ru/screenshots/FriendWorking.png">
+
+  <!-- Structured Data for Search Engines -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "Quadrillion Carrots Coop",
+    "applicationCategory": "GameApplication",
+    "operatingSystem": "Windows x64",
+    "softwareVersion": "1.0.2",
+    "url": "https://quadcarrots.coop.vitdv.ru/",
+    "downloadUrl": "https://github.com/xDVitxD/Quadrillion-Carrots-Coop/releases",
+    "codeRepository": "https://github.com/xDVitxD/Quadrillion-Carrots-Coop",
+    "license": "https://opensource.org/licenses/MIT",
+    "description": "Unofficial fan-made online co-op multiplayer mod for Quadrillion Carrots (Build 27146853) supporting 1 to 16 players over direct TLS/TCP without Steam, including offline LAN-only play and non-Steam/pirated copies.",
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "USD"
+    }
+  }
+  </script>
+
+  <style>
+    :root {
+      --bg: #0f1318;
+      --surface: #171d26;
+      --surface-2: #1f2733;
+      --border: #2b3545;
+      --text: #eef2f7;
+      --muted: #9aa7b8;
+      --accent: #ff7a24;
+      --accent-hover: #ff9147;
+      --green: #3ddc84;
+      --cyan: #38bdf8;
+      --radius: 14px;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Arial, sans-serif;
+      background: radial-gradient(circle at top right, rgba(255,122,36,0.12), transparent 42%),
+                  radial-gradient(circle at top left, rgba(61,220,132,0.08), transparent 38%),
+                  var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+    }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    .container {
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 0 20px;
+    }
+
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      backdrop-filter: blur(12px);
+      background: rgba(15, 19, 24, 0.82);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 14px 0;
+      flex-wrap: wrap;
+    }
+    .brand {
+      font-weight: 800;
+      font-size: 1.1rem;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 12px var(--accent);
+    }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      flex-wrap: wrap;
+    }
+    .nav-links a {
+      color: var(--muted);
+      font-size: 0.94rem;
+      font-weight: 500;
+    }
+    .nav-links a:hover { color: var(--text); text-decoration: none; }
+    .lang-switch {
+      display: inline-flex;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 3px;
+    }
+    .lang-btn {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      padding: 5px 12px;
+      border-radius: 999px;
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 0.85rem;
+      transition: 0.15s;
+    }
+    .lang-btn.active {
+      background: var(--accent);
+      color: #111;
+    }
+
+    .hero {
+      padding: 56px 0 36px;
+      text-align: center;
+    }
+    .badges {
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 20px;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 4px 11px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .badge.accent { border-color: rgba(255,122,36,0.5); color: #ffb27d; }
+    .badge.green { border-color: rgba(61,220,132,0.45); color: #86efac; }
+    .badge.cyan { border-color: rgba(56,189,248,0.45); color: #7dd3fc; }
+
+    h1 {
+      font-size: clamp(2rem, 4.5vw, 3.2rem);
+      line-height: 1.15;
+      margin: 0 0 16px;
+      letter-spacing: -0.02em;
+    }
+    .subtitle {
+      max-width: 740px;
+      margin: 0 auto 28px;
+      color: var(--muted);
+      font-size: 1.1rem;
+    }
+    .cta-row {
+      display: flex;
+      justify-content: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 26px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 12px 22px;
+      border-radius: 10px;
+      font-weight: 700;
+      font-size: 0.98rem;
+      transition: 0.15s;
+      border: 1px solid transparent;
+    }
+    .btn-primary {
+      background: var(--accent);
+      color: #111;
+    }
+    .btn-primary:hover {
+      background: var(--accent-hover);
+      text-decoration: none;
+    }
+    .btn-secondary {
+      background: var(--surface-2);
+      color: var(--text);
+      border-color: var(--border);
+    }
+    .btn-secondary:hover {
+      border-color: var(--accent);
+      text-decoration: none;
+    }
+
+    .notice {
+      max-width: 820px;
+      margin: 0 auto;
+      padding: 14px 18px;
+      border-radius: var(--radius);
+      background: rgba(255, 122, 36, 0.08);
+      border: 1px solid rgba(255, 122, 36, 0.35);
+      color: #ffd7bd;
+      font-size: 0.93rem;
+      text-align: left;
+    }
+
+    section {
+      padding: 36px 0;
+    }
+    h2 {
+      font-size: 1.7rem;
+      margin: 0 0 18px;
+      letter-spacing: -0.01em;
+    }
+
+    .highlight-box {
+      background: linear-gradient(135deg, rgba(61,220,132,0.10), rgba(56,189,248,0.08));
+      border: 1px solid rgba(61,220,132,0.35);
+      border-radius: var(--radius);
+      padding: 24px;
+    }
+    .highlight-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 14px;
+      margin-top: 16px;
+    }
+    .mini-card {
+      background: rgba(15, 19, 24, 0.6);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+    }
+    .mini-card strong {
+      display: block;
+      margin-bottom: 4px;
+      color: var(--green);
+    }
+
+    .screenshots-main {
+      margin-bottom: 16px;
+    }
+    .shot-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+      cursor: zoom-in;
+      transition: transform 0.15s, border-color 0.15s;
+    }
+    .shot-card:hover {
+      transform: translateY(-2px);
+      border-color: var(--accent);
+    }
+    .shot-card img {
+      width: 100%;
+      display: block;
+      height: auto;
+    }
+    .shot-caption {
+      padding: 10px 14px;
+      font-size: 0.9rem;
+      color: var(--muted);
+      border-top: 1px solid var(--border);
+    }
+    .screenshots-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 16px;
+    }
+
+    .features-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 16px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px;
+    }
+    .card h3 {
+      margin: 0 0 8px;
+      font-size: 1.08rem;
+      color: var(--text);
+    }
+    .card p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 0.94rem;
+    }
+
+    .steps {
+      display: grid;
+      gap: 14px;
+    }
+    .step {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px 20px;
+    }
+    .step strong { color: var(--accent); }
+
+    pre {
+      background: #0b0e13;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+      overflow-x: auto;
+      font-size: 0.88rem;
+      color: #d8e2ef;
+      margin: 10px 0 0;
+    }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      background: var(--surface-2);
+      padding: 2px 6px;
+      border-radius: 5px;
+      font-size: 0.88em;
+    }
+    pre code { background: none; padding: 0; }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+    th, td {
+      text-align: left;
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.93rem;
+    }
+    th { background: var(--surface-2); color: var(--text); }
+    td { color: var(--muted); }
+    tr:last-child td { border-bottom: none; }
+
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 32px 0 48px;
+      margin-top: 24px;
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+    .footer-inner {
+      display: flex;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    /* Language visibility */
+    body.lang-en [data-lang="ru"] { display: none !important; }
+    body.lang-ru [data-lang="en"] { display: none !important; }
+
+    /* Lightbox */
+    .lightbox {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.88);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 1000;
+      padding: 24px;
+      cursor: zoom-out;
+    }
+    .lightbox.open { display: flex; }
+    .lightbox img {
+      max-width: 96vw;
+      max-height: 92vh;
+      border-radius: 10px;
+      box-shadow: 0 20px 60px rgba(0,0,0,0.6);
+    }
+  </style>
+</head>
+<body class="lang-en">
+  <header>
+    <div class="container nav">
+      <div class="brand">
+        <span class="brand-dot"></span>
+        <span>Quadrillion Carrots Coop</span>
+      </div>
+      <nav class="nav-links">
+        <a href="#no-steam"><span data-lang="en">No Steam / LAN</span><span data-lang="ru">Без Steam / LAN</span></a>
+        <a href="#screenshots"><span data-lang="en">Screenshots</span><span data-lang="ru">Скриншоты</span></a>
+        <a href="#features"><span data-lang="en">Features</span><span data-lang="ru">Возможности</span></a>
+        <a href="#install"><span data-lang="en">Install</span><span data-lang="ru">Установка</span></a>
+        <a href="#credits"><span data-lang="en">Credits</span><span data-lang="ru">Авторы</span></a>
+        <div class="lang-switch" role="group" aria-label="Language switch">
+          <button class="lang-btn active" id="btn-en" onclick="setLang('en')">EN</button>
+          <button class="lang-btn" id="btn-ru" onclick="setLang('ru')">RU</button>
+        </div>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <div class="badges">
+        <span class="badge accent">v1.0.2</span>
+        <span class="badge cyan">Game Build 27146853</span>
+        <span class="badge">Unity 6000.6.7f1 · Windows x64</span>
+        <span class="badge green">1–16 Players</span>
+        <span class="badge green">No Steam Required · LAN &amp; Pirated OK</span>
+        <span class="badge">Fan-Made · MIT</span>
+      </div>
+
+      <h1>
+        <span data-lang="en">Quadrillion Carrots — Online Co-op Mod</span>
+        <span data-lang="ru">Quadrillion Carrots — Кооперативный онлайн-мод</span>
+      </h1>
+
+      <p class="subtitle">
+        <span data-lang="en">Full 1–16 player multiplayer for <strong>Quadrillion Carrots</strong> over direct TLS/TCP. Play together over LAN or Internet — completely independent of Steam, including offline networks and non-Steam/pirated builds.</span>
+        <span data-lang="ru">Полноценный кооператив от 1 до 16 игроков для <strong>Quadrillion Carrots</strong> по прямому TLS/TCP. Играйте вместе по локальной сети или через интернет — полностью без Steam, включая оффлайн-сети и пиратские версии игры.</span>
+      </p>
+
+      <div class="cta-row">
+        <a class="btn btn-primary" href="https://github.com/xDVitxD/Quadrillion-Carrots-Coop/releases" target="_blank" rel="noopener">
+          <span data-lang="en">Download v1.0.2 (GitHub Releases)</span>
+          <span data-lang="ru">Скачать v1.0.2 (GitHub Releases)</span>
+        </a>
+        <a class="btn btn-secondary" href="https://github.com/xDVitxD/Quadrillion-Carrots-Coop" target="_blank" rel="noopener">
+          <span data-lang="en">View Source on GitHub</span>
+          <span data-lang="ru">Открыть исходный код на GitHub</span>
+        </a>
+      </div>
+
+      <div class="notice">
+        <div data-lang="en">
+          <strong>Unofficial Fan-Made Mod:</strong> Created by the community and not affiliated with <strong>OWN IT SOLUTIONS</strong>. Built and tested for <strong>Build 27146853</strong> (Windows x64, Unity <code>6000.6.7f1</code>). Host and guests must run the same game build.
+        </div>
+        <div data-lang="ru">
+          <strong>Неофициальный фанатский мод:</strong> создан сообществом и не связан с разработчиками игры (<strong>OWN IT SOLUTIONS</strong>). Написан и протестирован для сборки <strong>Build 27146853</strong> (Windows x64, Unity <code>6000.6.7f1</code>). У хоста и гостей должна быть одинаковая сборка игры.
+        </div>
+      </div>
+    </section>
+
+    <section id="no-steam">
+      <div class="highlight-box">
+        <h2>
+          <span data-lang="en">Works Completely Outside Steam — Offline, LAN-Only &amp; Non-Steam / Pirated Copies</span>
+          <span data-lang="ru">Работает вне Steam — оффлайн, локальная сеть (LAN) и пиратские сборки</span>
+        </h2>
+        <p style="margin:0;color:var(--text);">
+          <span data-lang="en">The mod does <strong>not</strong> use Steamworks, Steam lobbies, or any external master server. All networking runs over a built-in encrypted peer-to-host TLS/TCP connection (default port <code>TCP 27021</code>).</span>
+          <span data-lang="ru">Мод <strong>не использует</strong> Steamworks, лобби Steam или сторонние мастер-серверы. Вся сеть работает напрямую «игрок → хост» по шифрованному TLS/TCP (порт по умолчанию <code>TCP 27021</code>).</span>
+        </p>
+        <div class="highlight-grid">
+          <div class="mini-card">
+            <strong data-lang="en">No Steam Needed</strong>
+            <strong data-lang="ru">Без Steam</strong>
+            <span data-lang="en">Launch directly via <code>Launch-Coop.bat</code> without Steam running or installed.</span>
+            <span data-lang="ru">Запускается напрямую через <code>Launch-Coop.bat</code> — Steam не требуется и может быть полностью выключен.</span>
+          </div>
+          <div class="mini-card">
+            <strong data-lang="en">Offline &amp; LAN-Only Play</strong>
+            <strong data-lang="ru">Оффлайн и только по LAN</strong>
+            <span data-lang="en">Play with no Internet access at all over a local router, switch, or hotspot (<code>Host-LAN.bat</code> / <code>Guest-LAN.bat</code>).</span>
+            <span data-lang="ru">Можно играть вообще без интернета — по домашнему роутеру, кабелю или точке доступа (<code>Host-LAN.bat</code> / <code>Guest-LAN.bat</code>).</span>
+          </div>
+          <div class="mini-card">
+            <strong data-lang="en">Pirated / DRM-Free Builds</strong>
+            <strong data-lang="ru">Поддержка пираток</strong>
+            <span data-lang="en">Works with Steam, DRM-free, and pirated copies alike — even mixed together — as long as everyone has <strong>Build 27146853</strong>.</span>
+            <span data-lang="ru">Поддерживаются лицензия, DRM-free и пиратские версии (в том числе вместе в одной комнате) — главное, чтобы у всех была сборка <strong>Build 27146853</strong>.</span>
+          </div>
+          <div class="mini-card">
+            <strong data-lang="en">Internet + UPnP &amp; VPN</strong>
+            <strong data-lang="ru">Интернет, UPnP и VPN</strong>
+            <span data-lang="en">Play online via <code>Host-Internet.bat</code> (auto UPnP port forwarding) or any shared VPN (Radmin VPN, ZeroTier, Tailscale).</span>
+            <span data-lang="ru">Для игры через интернет есть <code>Host-Internet.bat</code> (автопроброс порта через UPnP) или любая VPN (Radmin VPN, ZeroTier, Tailscale).</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="screenshots">
+      <h2>
+        <span data-lang="en">Screenshots</span>
+        <span data-lang="ru">Скриншоты из игры</span>
+      </h2>
+      <div class="screenshots-main">
+        <div class="shot-card" onclick="openLightbox('screenshots/FriendWorking.png')">
+          <img src="screenshots/FriendWorking.png" alt="Quadrillion Carrots Coop — Friend working in the carrot field">
+          <div class="shot-caption">
+            <span data-lang="en">Friend Working — synced carrot harvesting, tools, and first-person spheres (click to zoom)</span>
+            <span data-lang="ru">Друг за работой — синхронный сбор моркови, инструменты и сферы от первого лица (нажмите для увеличения)</span>
+          </div>
+        </div>
+      </div>
+      <div class="screenshots-grid">
+        <div class="shot-card" onclick="openLightbox('screenshots/FridendAtSpawn.png')">
+          <img src="screenshots/FridendAtSpawn.png" alt="Quadrillion Carrots Coop — Friend at spawn">
+          <div class="shot-caption">
+            <span data-lang="en">Friend at Spawn</span>
+            <span data-lang="ru">Друг на спавне</span>
+          </div>
+        </div>
+        <div class="shot-card" onclick="openLightbox('screenshots/FriendAtField.png')">
+          <img src="screenshots/FriendAtField.png" alt="Quadrillion Carrots Coop — Friend at the field">
+          <div class="shot-caption">
+            <span data-lang="en">Friend at the Field</span>
+            <span data-lang="ru">Друг на поле</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="features">
+      <h2>
+        <span data-lang="en">Key Features</span>
+        <span data-lang="ru">Основные возможности</span>
+      </h2>
+      <div class="features-grid">
+        <div class="card">
+          <h3><span data-lang="en">Up to 16 Players</span><span data-lang="ru">До 16 игроков</span></h3>
+          <p><span data-lang="en">1 host and up to 15 guests in a single room with TLS-encrypted direct connections and one-click <code>qccoop://</code> invite links.</span><span data-lang="ru">Хост и до 15 гостей в одной комнате с шифрованием TLS и быстрыми приглашениями <code>qccoop://</code>.</span></p>
+        </div>
+        <div class="card">
+          <h3><span data-lang="en">Full Team Farm Sync</span><span data-lang="ru">Полная синхронизация фермы</span></h3>
+          <p><span data-lang="en">Synced fields, planted and loose carrots, all tools (hands, fork, rake, vacuum, grenade launcher, boomerang, air strike, beacon), gates, sell points, boxes, robots, keys, mandragoras, teleports, and upgrades.</span><span data-lang="ru">Синхронизируются поля, морковь, все инструменты (руки, вилы, грабли, пылесос, гранатомёт, бумеранг, авиаудар, маяк), ворота, пункты продажи, ящики, роботы, ключи, мандрагоры, телепорты и улучшения.</span></p>
+        </div>
+        <div class="card">
+          <h3><span data-lang="en">Avatars &amp; First-Person Spheres</span><span data-lang="ru">Аватары и сферы от 1-го лица</span></h3>
+          <p><span data-lang="en">Players appear as colorful farmers in bucket hats with black boots, white spheres for hands, and held tools. Matching white spheres render in first-person view.</span><span data-lang="ru">Игроки видны как фермеры в панамах со своим цветом, чёрными ботинками, белыми сферами вместо кистей и инструментом в руках. От первого лица отображаются такие же сферы.</span></p>
+        </div>
+        <div class="card">
+          <h3><span data-lang="en">Private Backpacks, Shared Coins</span><span data-lang="ru">Личный рюкзак и общий баланс</span></h3>
+          <p><span data-lang="en">Every player carries their own harvest and sells it at any unlocked sell point — coins go into the shared team balance, and progress saves in the host's co-op profile.</span><span data-lang="ru">Каждый носит урожай в своём рюкзаке и продаёт в открытом пункте продажи — монеты идут в общий баланс, а прогресс сохраняется у хоста.</span></p>
+        </div>
+        <div class="card">
+          <h3><span data-lang="en">Isolated Co-op Saves</span><span data-lang="ru">Изолированные сохранения</span></h3>
+          <p><span data-lang="en">Co-op saves live in a separate folder and never overwrite your single-player progress. Guests automatically join in a clean temporary world.</span><span data-lang="ru">Кооперативные профили хранятся отдельно и не трогают одиночные сохранения. Гости автоматически заходят во временный синхронизированный мир.</span></p>
+        </div>
+        <div class="card">
+          <h3><span data-lang="en">Reconnect &amp; Team Tools</span><span data-lang="ru">Переподключение и метки</span></h3>
+          <p><span data-lang="en">2-minute reconnect lease preserves slot, score, and backpack. Includes <strong>F10</strong> position ping, field progress waypoints, and a shared carrot bed.</span><span data-lang="ru">2-минутное окно переподключения сохраняет слот, счёт и рюкзак. Есть метка позиции на <strong>F10</strong>, отчёт по полям и общая грядка.</span></p>
+        </div>
+      </div>
+    </section>
+
+    <section id="install">
+      <h2>
+        <span data-lang="en">Installation &amp; Quick Start</span>
+        <span data-lang="ru">Установка и быстрый старт</span>
+      </h2>
+      <div class="steps">
+        <div class="step">
+          <strong>1.</strong>
+          <span data-lang="en">Install <strong>.NET SDK 8+</strong> (required for first-time setup and automatic interop generation) and make sure <em>Quadrillion Carrots</em> (<strong>Build 27146853</strong>) has been launched at least once, then close it.</span>
+          <span data-lang="ru">Установите <strong>.NET SDK 8+</strong> (нужен для генерации interop и сборки плагина) и убедитесь, что <em>Quadrillion Carrots</em> (<strong>Build 27146853</strong>) хотя бы раз запускалась, затем закройте игру.</span>
+        </div>
+        <div class="step">
+          <strong>2.</strong>
+          <span data-lang="en">Download the release archive and extract the <code>QuadrillionCarrotsCoop</code> folder next to <code>Quadrillion_Carrots.exe</code>.</span>
+          <span data-lang="ru">Скачайте архив релиза и распакуйте папку <code>QuadrillionCarrotsCoop</code> прямо в папку с игрой (рядом с <code>Quadrillion_Carrots.exe</code>).</span>
+        </div>
+        <div class="step">
+          <strong>3.</strong>
+          <span data-lang="en">Double-click <code>Install.bat</code> inside <code>QuadrillionCarrotsCoop</code> (or run in PowerShell):</span>
+          <span data-lang="ru">Запустите двойным кликом <code>Install.bat</code> внутри папки <code>QuadrillionCarrotsCoop</code> (или выполните в PowerShell):</span>
+          <pre><code>powershell -NoProfile -ExecutionPolicy Bypass -File .\QuadrillionCarrotsCoop\Install.ps1</code></pre>
+        </div>
+        <div class="step">
+          <strong>4.</strong>
+          <span data-lang="en"><strong>Host:</strong> double-click <code>Host-LAN.bat</code> (offline/LAN) or <code>Host-Internet.bat</code> (Internet with UPnP), load your world, press <strong>F8 → Copy invite link</strong>.<br><strong>Guest:</strong> double-click <code>Guest-LAN.bat</code> or <code>Guest-Internet.bat</code>, press <strong>F8 → Paste invite link → Join room</strong>, and load the same world.</span>
+          <span data-lang="ru"><strong>Хост:</strong> запустите <code>Host-LAN.bat</code> (оффлайн/локальная сеть) или <code>Host-Internet.bat</code> (интернет с UPnP), загрузите мир, нажмите <strong>F8 → Copy invite link</strong>.<br><strong>Гость:</strong> запустите <code>Guest-LAN.bat</code> или <code>Guest-Internet.bat</code>, нажмите <strong>F8 → Paste invite link → Join room</strong> и загрузите ту же сцену.</span>
+        </div>
+      </div>
+
+      <h3 style="margin-top:26px;">
+        <span data-lang="en">In-Game Controls</span>
+        <span data-lang="ru">Управление в игре</span>
+      </h3>
+      <table>
+        <thead>
+          <tr>
+            <th><span data-lang="en">Key</span><span data-lang="ru">Клавиша</span></th>
+            <th><span data-lang="en">Action</span><span data-lang="ru">Действие</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>F8</strong></td>
+            <td><span data-lang="en">Open / close the co-op room panel (main menu &amp; pause menu)</span><span data-lang="ru">Открыть / закрыть панель кооператива (в главном меню и в паузе)</span></td>
+          </tr>
+          <tr>
+            <td><strong>F10</strong></td>
+            <td><span data-lang="en">Ping your current position for the team (20 seconds)</span><span data-lang="ru">Поставить командную метку на вашей позиции (20 секунд)</span></td>
+          </tr>
+          <tr>
+            <td><strong>F9</strong></td>
+            <td><span data-lang="en">Harvest highlighted carrot on a shared bed or manually shared plot</span><span data-lang="ru">Собрать подсвеченную морковь с общей грядки или выделенного участка</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="credits">
+      <h2>
+        <span data-lang="en">Development &amp; Credits</span>
+        <span data-lang="ru">Разработка и благодарности</span>
+      </h2>
+      <div class="card">
+        <p style="margin-bottom:10px;">
+          <span data-lang="en">This fan-made mod was built as an AI-assisted Unity IL2CPP modding project:</span>
+          <span data-lang="ru">Этот фанатский мод создан в рамках эксперимента по разработке кооператива для IL2CPP-игры на Unity с помощью нейросетей:</span>
+        </p>
+        <ul style="margin:0;padding-left:20px;color:var(--muted);">
+          <li>
+            <strong style="color:var(--text);">ChatGPT 6.2 Astra</strong> —
+            <span data-lang="en">developed almost the entire mod: TLS/TCP transport, room &amp; reconnect system, full team farm synchronization, tools, carrots, actors, avatars, and UI.</span>
+            <span data-lang="ru">разработал почти весь мод: сетевой транспорт TLS/TCP, комнаты и переподключение, полную синхронизацию командной фермы, инструментов, корнеплодов, акторов, аватаров и UI.</span>
+          </li>
+          <li style="margin-top:6px;">
+            <strong style="color:var(--text);">Gemini 4 Neon</strong> —
+            <span data-lang="en">finished the mod (unified spheres for first- and third-person hands, removed the desyncing legacy profile-join flow, added Windows <code>.bat</code> launchers and UPnP Internet hosting) and created this GitHub Pages site.</span>
+            <span data-lang="ru">доделал мод (единые сферы для первого и третьего лица, убрал устаревший вход с рассинхронизацией миров, добавил <code>.bat</code>-лаунчеры и UPnP для интернета) и создал эту страницу для GitHub Pages.</span>
+          </li>
+        </ul>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-inner">
+      <div>
+        Quadrillion Carrots Coop v1.0.2 · MIT License ·
+        <span data-lang="en">Fan-made mod for Build 27146853</span>
+        <span data-lang="ru">Фанатский мод для Build 27146853</span>
+      </div>
+      <div>
+        <a href="https://github.com/xDVitxD/Quadrillion-Carrots-Coop" target="_blank" rel="noopener">GitHub</a> ·
+        <a href="https://github.com/xDVitxD/Quadrillion-Carrots-Coop/releases" target="_blank" rel="noopener">Releases</a> ·
+        <a href="https://github.com/xDVitxD/Quadrillion-Carrots-Coop/blob/main/README.ru.md" target="_blank" rel="noopener">README (RU)</a>
+      </div>
+    </div>
+  </footer>
+
+  <div class="lightbox" id="lightbox" onclick="closeLightbox()">
+    <img id="lightbox-img" src="" alt="Screenshot preview">
+  </div>
+
+  <script>
+    function setLang(lang) {
+      document.body.className = 'lang-' + lang;
+      document.documentElement.lang = lang;
+      document.getElementById('btn-en').classList.toggle('active', lang === 'en');
+      document.getElementById('btn-ru').classList.toggle('active', lang === 'ru');
+      try { localStorage.setItem('qccoop_lang', lang); } catch (e) {}
+    }
+    function openLightbox(src) {
+      document.getElementById('lightbox-img').src = src;
+      document.getElementById('lightbox').classList.add('open');
+    }
+    function closeLightbox() {
+      document.getElementById('lightbox').classList.remove('open');
+    }
+    document.addEventListener('keydown', function(e) {
+      if (e.key === 'Escape') closeLightbox();
+    });
+    (function initLang() {
+      var saved = null;
+      try { saved = localStorage.getItem('qccoop_lang'); } catch (e) {}
+      if (saved === 'ru' || saved === 'en') {
+        setLang(saved);
+      } else if ((navigator.language || '').toLowerCase().startsWith('ru')) {
+        setLang('ru');
+      }
+    })();
+  </script>
+</body>
+</html>
