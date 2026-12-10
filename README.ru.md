@@ -1,6 +1,6 @@
 # Quadrillion Carrots Coop
 
-![Mod Version](https://img.shields.io/badge/version-1.0.10-orange)
+![Mod Version](https://img.shields.io/badge/version-1.0.15-orange)
 ![Game Build](https://img.shields.io/badge/Game_Build-27146853-blue)
 ![Unity](https://img.shields.io/badge/Unity-6000.6.7f1-lightgrey)
 ![Platform](https://img.shields.io/badge/Platform-Windows_x64-0078D6)
@@ -79,6 +79,8 @@
 | **`Guest-LAN.bat`** | Запуск гостевого временного мира для входа в LAN-комнату |
 | **`Host-Internet.bat`** | Запуск хост-комнаты с автопробросом порта `TCP 27021` через UPnP и выводом внешнего IP |
 | **`Guest-Internet.bat`** | Запуск гостевого временного мира для входа по приглашению из интернета |
+| **`Play-Steam.bat`** | Единый запуск через Steam P2P (Spacewar AppID `480`) для хоста и друга (F8, F7, Rich Presence) |
+| **`Collect-Logs.bat`** | Собрать логи BepInEx и коопа в zip на рабочий стол |
 
 ### Как начать совместную игру
 

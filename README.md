@@ -77,7 +77,9 @@ All launchers are located inside the `QuadrillionCarrotsCoop` folder and can be 
 | **`Host-LAN.bat`** | Launch a host room for a local network (LAN) | 
 | **`Guest-LAN.bat`** | Launch a temporary guest world to join a LAN room | 
 | **`Host-Internet.bat`** | Launch a host room with automatic UPnP port forwarding (`TCP 27021`) and public IP display | 
-| **`Guest-Internet.bat`** | Launch a temporary guest world to join an Internet room | 
+| **`Guest-Internet.bat`** | Launch a temporary guest world to join an Internet room |
+| **`Play-Steam.bat`** | Unified Steam P2P launcher (Spacewar AppID `480`) for both Host and Guest (F8, F7, Rich Presence) |
+| **`Collect-Logs.bat`** | Pack BepInEx & co-op logs to a Desktop zip for troubleshooting | 
 
 ### How to Play Together
 

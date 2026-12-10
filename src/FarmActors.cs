@@ -26,7 +26,10 @@ internal sealed class FarmActors : IDisposable
     private readonly HashSet<int> scratchSeen = new();
     private readonly Dictionary<int, int> scratchCarryOwner = new();
     private readonly List<FarmActor> scratchVisible = new();
+    private readonly List<RobotLook> scratchRobotLooks = new();
+    private readonly HashSet<int> explodedCarrots = new();
     private Mandragora[] scannedMandragoras = Array.Empty<Mandragora>();
+    private ExplosiveCarrot[] scannedExplosives = Array.Empty<ExplosiveCarrot>();
 
     private sealed record Carry(int Actor, Component Item, Transform Anchor)
     {
@@ -142,6 +145,7 @@ internal sealed class FarmActors : IDisposable
             {
                 nextMandragoraScan = now + 500;
                 scannedMandragoras = UnityObject.FindObjectsOfType<Mandragora>(false);
+                scannedExplosives = UnityObject.FindObjectsOfType<ExplosiveCarrot>(false);
             }
             foreach (var mandragora in world._mandragoras.Values)
             {
@@ -158,6 +162,23 @@ internal sealed class FarmActors : IDisposable
                     var state = mandragora.IsDead ? FarmActorState.Dead : mandragora.IsSleeping ? FarmActorState.Sleeping : 0;
                     Add(mandragora, FarmActorKind.Mandragora, 0, state, 0);
                 }
+            }
+            foreach (var explosive in scannedExplosives)
+            {
+                if (explosive == null || !explosive.gameObject.activeInHierarchy)
+                    continue;
+                var inst = explosive.GetInstanceID();
+                if (explosive._hasExploded)
+                {
+                    if (explodedCarrots.Add(inst))
+                        CoopBehaviour.Active?.TrackExplosion(explosive.transform.position, Math.Clamp(explosive._explosionRadius, 2f, 16f));
+                    continue;
+                }
+                explodedCarrots.Remove(inst);
+                var sleeping = explosive._animator != null && explosive._animator.GetBool(ExplosiveCarrot.SLEEP);
+                var state = (sleeping ? FarmActorState.Sleeping : 0) | (explosive._isArmed ? FarmActorState.Armed : 0);
+                var armedCs = explosive._isArmed ? Math.Clamp((int)Math.Round(explosive._armedTime * 100f), 0, 10000) : 0;
+                Add(explosive, FarmActorKind.ExplosiveCarrot, 0, state, armedCs);
             }
             if (world.Tools.GetTool(ToolType.Beacon)?.TryCast<Beacon>() is { IsPlaced: true } beacon && beacon._placedBeacon != null)
                 Add(beacon._placedBeacon.transform, FarmActorKind.Beacon, 0, 0, 0);
@@ -212,7 +233,7 @@ internal sealed class FarmActors : IDisposable
         for (var i = 0; i < snapshots.Length; i++)
         {
             var item = snapshots[i];
-            if (item.Owner == player || item.Kind is FarmActorKind.Robot or FarmActorKind.Mandragora || item.Position.DistanceSquared(pose) <= maxDistSq)
+            if (item.Owner == player || item.Kind is FarmActorKind.Robot or FarmActorKind.Mandragora or FarmActorKind.ExplosiveCarrot || item.Position.DistanceSquared(pose) <= maxDistSq)
                 scratchVisible.Add(item);
         }
         if (scratchVisible.Count == 0)
@@ -221,13 +242,51 @@ internal sealed class FarmActors : IDisposable
         {
             scratchVisible.Sort((a, b) =>
             {
-                var pa = a.Owner == player ? 0 : a.Kind is FarmActorKind.Mandragora or FarmActorKind.Robot ? 1 : 2;
-                var pb = b.Owner == player ? 0 : b.Kind is FarmActorKind.Mandragora or FarmActorKind.Robot ? 1 : 2;
+                var pa = a.Owner == player ? 0 : a.Kind is FarmActorKind.Mandragora or FarmActorKind.Robot or FarmActorKind.ExplosiveCarrot ? 1 : 2;
+                var pb = b.Owner == player ? 0 : b.Kind is FarmActorKind.Mandragora or FarmActorKind.Robot or FarmActorKind.ExplosiveCarrot ? 1 : 2;
                 return pa != pb ? pa.CompareTo(pb) : a.Position.DistanceSquared(pose).CompareTo(b.Position.DistanceSquared(pose));
             });
             scratchVisible.RemoveRange(SharedWorldPacket.MaxActors, scratchVisible.Count - SharedWorldPacket.MaxActors);
         }
         return scratchVisible.ToArray();
+    }
+
+    public RobotLook[] CaptureRobotLooks()
+    {
+        scratchRobotLooks.Clear();
+        foreach (var robot in world.Robots)
+        {
+            if (robot == null || !robot.gameObject.activeInHierarchy)
+                continue;
+            if (!actorsByInstance.TryGetValue(robot.GetInstanceID(), out var entry))
+                continue;
+            byte flags = 0;
+            float digSpeed = 1f;
+            float loadSpeed = 1f;
+            if (robot.Animator is { } anim)
+            {
+                if (anim.GetBool(RobotAnimId.IS_DIGGING)) flags |= 1;
+                if (anim.GetBool(RobotAnimId.IS_SUPPORT_DOWN)) flags |= 2;
+                digSpeed = anim.GetFloat(RobotAnimId.DIG_SPEED);
+                loadSpeed = anim.GetFloat(RobotAnimId.LOADING_SPEED);
+            }
+            if (robot.FakeInHandsBox != null && robot.FakeInHandsBox.activeSelf) flags |= 4;
+            if (robot.DigVfx != null && robot.DigVfx.isPlaying) flags |= 8;
+            if (robot._takingOff) flags |= 16;
+            if (robot._propellerFlying) flags |= 32;
+            if (robot._hasPropeller) flags |= 64;
+            byte fakeBoxes = 0;
+            if (robot.FakeBoxes != null)
+            {
+                for (var i = 0; i < robot.FakeBoxes.Length; i++)
+                    if (robot.FakeBoxes[i] != null && robot.FakeBoxes[i].activeSelf) fakeBoxes++;
+            }
+            scratchRobotLooks.Add(new RobotLook(entry.Id, (byte)robot._currentExpression, flags, fakeBoxes,
+                robot.CollectedCarrotCount, digSpeed, loadSpeed));
+            if (scratchRobotLooks.Count >= SharedWorldPacket.MaxRobotLooks)
+                break;
+        }
+        return scratchRobotLooks.Count == 0 ? Array.Empty<RobotLook>() : scratchRobotLooks.ToArray();
     }
 
     public void Move(int player, PlayerPose pose)
@@ -303,6 +362,32 @@ internal sealed class FarmActors : IDisposable
             shop.Interact(new InteractionData(world.Player.gameObject, default));
             nextCapture = 0;
             return shop.IsPurchased;
+        }
+        if (order.Action == WorldAction.PetRobot && actor is Robot petTarget && world.Robots.Contains(petTarget) &&
+            petTarget.IsPurchased && NativeWorldCatalog.IsNear(pose, petTarget.InteractPosition))
+        {
+            petTarget.PlayPetAnimation();
+            nextCapture = 0;
+            return true;
+        }
+        if (order.Action == WorldAction.InstallPropeller && actor is Robot propTarget && world.Robots.Contains(propTarget) &&
+            propTarget.IsPurchased && !propTarget._hasPropeller && NativeWorldCatalog.IsNear(pose, propTarget.InteractPosition))
+        {
+            var installed = propTarget.TryInstallPropeller();
+            if (installed) nextCapture = 0;
+            return installed;
+        }
+        if (order.Action == WorldAction.PushBox && actor is CarrotBox pushBox && world.CarrotBoxes.Contains(pushBox) &&
+            !pushBox.IsCarried && pushBox.Rigidbody != null && !pushBox.Rigidbody.isKinematic &&
+            NativeWorldCatalog.IsNear(pose, pushBox.transform.position))
+        {
+            var dir = new Vector3(order.Point.X, 0f, order.Point.Z);
+            if (dir.sqrMagnitude > 0.001f)
+            {
+                pushBox.Rigidbody.AddForce(dir.normalized * 4.5f, ForceMode.VelocityChange);
+                nextCapture = 0;
+                return true;
+            }
         }
         if (carried.ContainsKey(player))
             return false;

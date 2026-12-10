@@ -20,6 +20,7 @@ internal sealed class TeamFarm : IHostFarm, IDisposable
     private readonly SellPoint[] stations;
     private readonly NativeFarmUpgrades? upgrades;
     private readonly NativeWorldCatalog? catalog;
+    private readonly WorldExtrasSync? extras;
     private readonly FarmActors actors;
     private readonly FarmRoots roots;
     private readonly FarmTools tools;
@@ -98,6 +99,7 @@ internal sealed class TeamFarm : IHostFarm, IDisposable
         stations = world.SellPoints.ToArray();
         upgrades = NativeFarmUpgrades.Create(world);
         catalog = NativeWorldCatalog.Create(world);
+        extras = WorldExtrasSync.Create(world);
         actors = new FarmActors(world, nextWorldId);
         var managers = catalog?.Managers ?? Array.Empty<CarrotManagerBurst>();
         Streaming = new FarmStreaming(managers);
@@ -252,6 +254,15 @@ internal sealed class TeamFarm : IHostFarm, IDisposable
 
     public string? CaptureTutorial() => world.Tutorial?.Objective;
 
+    public WorldExtrasSnapshot? CaptureWorldExtras(long now) => extras?.Capture(now, actors.CaptureRobotLooks());
+
+    public void OnHostReplanted()
+    {
+        extras?.Invalidate();
+        foreach (var player in backpacks.Keys)
+            roots.ResetGuestDelta(player);
+    }
+
     public RootPickup[] CapturePickups(PlayerPose pose, long now) => roots.CapturePickups(pose, now);
 
     public RootHealth[] CaptureRootHealth(int player, WorldQuery query, PlayerPose pose, long now) => roots.CaptureHealth(player, query, pose, now);
@@ -317,8 +328,10 @@ internal sealed class TeamFarm : IHostFarm, IDisposable
             return used;
         }
         if (order.Action is WorldAction.TakeBox or WorldAction.DropBox or WorldAction.BuyRobot or WorldAction.CarryRobot or WorldAction.PlaceRobot or
-            WorldAction.TakeKey or WorldAction.TakeMandragora)
+            WorldAction.TakeKey or WorldAction.TakeMandragora or WorldAction.PetRobot or WorldAction.InstallPropeller or WorldAction.PushBox)
             return actors.TryInteract(player, order, pose);
+        if (order.Action is (>= WorldAction.ToggleDoor and <= WorldAction.OpenSafe) or (>= WorldAction.UseFountain and <= WorldAction.OpenPropellerBox))
+            return extras?.TryInteract(order, pose) == true;
         if (order.Action is not (WorldAction.Station or WorldAction.SellBox))
             return catalog.TryInteract(order, pose);
         var point = catalog.Station(order.Target);

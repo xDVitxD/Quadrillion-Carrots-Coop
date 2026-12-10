@@ -192,6 +192,8 @@ internal sealed class FarmTools : IDisposable
             tool._camera = previous;
         }
         quantity = (int)Math.Clamp(world.Statistics.CarrotsCollected - before, 0L, int.MaxValue);
+        if (used && kind == ToolType.Hands)
+            farm.Roots.InvalidateHealthCache();
         return used || quantity > 0;
     }
 

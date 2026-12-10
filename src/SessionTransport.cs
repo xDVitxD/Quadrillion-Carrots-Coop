@@ -38,6 +38,8 @@ internal sealed class SessionTransport : IDisposable
     private static readonly byte[] TutorialProtocol = { (byte)'Q', (byte)'C', (byte)'C', 14 };
     private static readonly byte[] LooseDeltaProtocol = { (byte)'Q', (byte)'C', (byte)'C', 15 };
     private static readonly byte[] LooseDeltaAckProtocol = { (byte)'Q', (byte)'C', (byte)'C', 16 };
+    private static readonly byte[] WorldExtrasProtocol = { (byte)'Q', (byte)'C', (byte)'C', 17 };
+    private static readonly byte[] SocialProtocol = { (byte)'Q', (byte)'C', (byte)'C', 18 };
 
     private readonly CancellationTokenSource stopped = new();
     private readonly ConcurrentDictionary<int, Peer> peers = new();
@@ -56,6 +58,8 @@ internal sealed class SessionTransport : IDisposable
     private readonly bool tutorial;
     private readonly bool looseDelta;
     private readonly bool looseDeltaAck;
+    private readonly bool worldExtras;
+    private readonly bool social;
     private TcpListener? listener;
     private int guestCount;
     private int nextId;
@@ -70,10 +74,12 @@ internal sealed class SessionTransport : IDisposable
 
     private SessionTransport(bool snapshotsOnly, bool zoneSnapshots, bool worldSnapshots, bool farmSnapshots, bool upgradeSnapshots,
         bool sharedWorld, bool personalWorld, bool feedback, bool rootHealth, bool equipment, bool tutorial, bool looseDelta,
-        bool looseDeltaAck)
+        bool looseDeltaAck, bool worldExtras, bool social)
     {
         this.snapshotsOnly = snapshotsOnly;
-        this.looseDeltaAck = snapshotsOnly && looseDeltaAck;
+        this.social = snapshotsOnly && social;
+        this.worldExtras = snapshotsOnly && (worldExtras || this.social);
+        this.looseDeltaAck = snapshotsOnly && (looseDeltaAck || this.worldExtras);
         this.looseDelta = snapshotsOnly && (looseDelta || this.looseDeltaAck);
         this.tutorial = snapshotsOnly && (tutorial || this.looseDelta);
         this.equipment = snapshotsOnly && (equipment || this.tutorial);
@@ -90,7 +96,7 @@ internal sealed class SessionTransport : IDisposable
     public static SessionTransport Host(int port, bool snapshotsOnly = false, bool loopbackOnly = false,
         bool zoneSnapshots = false, bool worldSnapshots = false, bool farmSnapshots = false, bool upgradeSnapshots = false,
         bool sharedWorld = false, bool personalWorld = false, bool feedback = false, bool rootHealth = false, bool equipment = false,
-        bool tutorial = false, bool looseDelta = false, bool looseDeltaAck = false)
+        bool tutorial = false, bool looseDelta = false, bool looseDeltaAck = false, bool worldExtras = false, bool social = false)
     {
         using var key = RSA.Create(2048);
         var request = new CertificateRequest("CN=Quadrillion Carrots Coop", key,
@@ -117,7 +123,7 @@ internal sealed class SessionTransport : IDisposable
         }
 
         var transport = new SessionTransport(snapshotsOnly, zoneSnapshots, worldSnapshots, farmSnapshots, upgradeSnapshots,
-            sharedWorld, personalWorld, feedback, rootHealth, equipment, tutorial, looseDelta, looseDeltaAck)
+            sharedWorld, personalWorld, feedback, rootHealth, equipment, tutorial, looseDelta, looseDeltaAck, worldExtras, social)
         {
             listener = server,
             localId = HostId,
@@ -130,7 +136,7 @@ internal sealed class SessionTransport : IDisposable
     public static SessionTransport Join(string address, int port, string code, bool snapshotsOnly = false,
         bool zoneSnapshots = false, bool worldSnapshots = false, bool farmSnapshots = false, bool upgradeSnapshots = false,
         Guid playerKey = default, int resumeId = 0, bool personalWorld = false, bool feedback = false, bool rootHealth = false,
-        bool equipment = false, bool tutorial = false, bool looseDelta = false, bool looseDeltaAck = false)
+        bool equipment = false, bool tutorial = false, bool looseDelta = false, bool looseDeltaAck = false, bool worldExtras = false, bool social = false)
     {
         var invite = Convert.FromBase64String(code.Trim().Replace('-', '+').Replace('_', '/'));
         if (invite.Length != FingerprintLength + SecretLength)
@@ -139,7 +145,8 @@ internal sealed class SessionTransport : IDisposable
         var transport = new SessionTransport(snapshotsOnly, zoneSnapshots, worldSnapshots, farmSnapshots, upgradeSnapshots,
             playerKey != Guid.Empty, personalWorld && playerKey != Guid.Empty, feedback && playerKey != Guid.Empty,
             rootHealth && playerKey != Guid.Empty, equipment && playerKey != Guid.Empty, tutorial && playerKey != Guid.Empty,
-            looseDelta && playerKey != Guid.Empty, looseDeltaAck && playerKey != Guid.Empty);
+            looseDelta && playerKey != Guid.Empty, looseDeltaAck && playerKey != Guid.Empty, worldExtras && playerKey != Guid.Empty,
+            social && playerKey != Guid.Empty);
         _ = transport.JoinAsync(address.Trim(), port, invite, playerKey, resumeId);
         return transport;
     }
@@ -306,6 +313,8 @@ internal sealed class SessionTransport : IDisposable
     private byte ReadVersion(ReadOnlySpan<byte> hello, byte[] protocol)
     {
         if (hello.SequenceEqual(protocol)) return protocol[3];
+        if (social && hello.SequenceEqual(SocialProtocol)) return SocialProtocol[3];
+        if (worldExtras && hello.SequenceEqual(WorldExtrasProtocol)) return WorldExtrasProtocol[3];
         if (looseDeltaAck && hello.SequenceEqual(LooseDeltaAckProtocol)) return LooseDeltaAckProtocol[3];
         if (looseDelta && hello.SequenceEqual(LooseDeltaProtocol)) return LooseDeltaProtocol[3];
         if (tutorial && hello.SequenceEqual(TutorialProtocol)) return TutorialProtocol[3];
@@ -332,7 +341,9 @@ internal sealed class SessionTransport : IDisposable
             (version >= RootHealthProtocol[3] ? SharedWorldPacket.MaxRootHealthSize : 0) +
             (version >= EquipmentProtocol[3] ? MaxPlayers * PresencePacket.AvatarRosterSize : 0) +
             (version >= TutorialProtocol[3] ? SharedWorldPacket.MaxTutorialSize : 0) +
-            (version >= LooseDeltaProtocol[3] ? SharedWorldPacket.MaxLooseDeltaSize : 0);
+            (version >= LooseDeltaProtocol[3] ? SharedWorldPacket.MaxLooseDeltaSize : 0) +
+            (version >= WorldExtrasProtocol[3] ? SharedWorldPacket.MaxWorldExtrasSize : 0) +
+            (version >= SocialProtocol[3] ? SharedWorldPacket.MaxSocialHostSize : 0);
     }
 
     private async Task JoinAsync(string address, int port, byte[] invite, Guid playerKey, int resumeId)
@@ -341,7 +352,11 @@ internal sealed class SessionTransport : IDisposable
         {
             using var timeout = HandshakeTimeout();
             // Retry older snapshot versions only if the host rejects the handshake before assigning an ID.
-            var accepted = looseDeltaAck && await TryJoinAsync(address, port, invite, LooseDeltaAckProtocol, timeout.Token, playerKey, resumeId).ConfigureAwait(false);
+            var accepted = social && await TryJoinAsync(address, port, invite, SocialProtocol, timeout.Token, playerKey, resumeId).ConfigureAwait(false);
+            if (!accepted && worldExtras)
+                accepted = await TryJoinAsync(address, port, invite, WorldExtrasProtocol, timeout.Token, playerKey, resumeId).ConfigureAwait(false);
+            if (!accepted && looseDeltaAck)
+                accepted = await TryJoinAsync(address, port, invite, LooseDeltaAckProtocol, timeout.Token, playerKey, resumeId).ConfigureAwait(false);
             if (!accepted && looseDelta)
                 accepted = await TryJoinAsync(address, port, invite, LooseDeltaProtocol, timeout.Token, playerKey, resumeId).ConfigureAwait(false);
             if (!accepted && tutorial)
@@ -385,8 +400,12 @@ internal sealed class SessionTransport : IDisposable
     private async Task<bool> TryJoinAsync(string address, int port, byte[] invite, byte[] protocol, CancellationToken token,
         Guid playerKey = default, int resumeId = 0)
     {
+        using var steamTunnel = SteamRelay.TryParseHost(address, out var hostSteamId)
+            ? SteamRelay.OpenClientTunnel(hostSteamId)
+            : null;
         using var socket = new TcpClient { NoDelay = true };
-        await socket.ConnectAsync(address, port, token).ConfigureAwait(false);
+        await socket.ConnectAsync(steamTunnel != null ? IPAddress.Loopback.ToString() : address,
+            steamTunnel?.LocalPort ?? port, token).ConfigureAwait(false);
         using var stream = new SslStream(socket.GetStream(), false, (_, certificate, _, _) =>
             certificate != null && CryptographicOperations.FixedTimeEquals(
                 invite.AsSpan(0, FingerprintLength), certificate.GetCertHash(HashAlgorithmName.SHA256)));
@@ -506,6 +525,8 @@ internal sealed class SessionTransport : IDisposable
         public bool TutorialSnapshots => version >= TutorialProtocol[3];
         public bool LooseDeltaSnapshots => version >= LooseDeltaProtocol[3];
         public bool LooseDeltaAckSnapshots => version >= LooseDeltaAckProtocol[3];
+        public bool WorldExtrasSnapshots => version >= WorldExtrasProtocol[3];
+        public bool SocialSnapshots => version >= SocialProtocol[3];
         public bool IsOpen => Volatile.Read(ref closed) == 0;
         public bool TryRead([NotNullWhen(true)] out byte[]? payload) => incoming.Reader.TryRead(out payload);
 

@@ -148,6 +148,8 @@ internal sealed class FarmRoots : IDisposable
 
     public void ResetGuestDelta(int player) => guestLooseStates.Remove(player);
 
+    public void InvalidateHealthCache() => healthCache.Clear();
+
     public void AcknowledgeDelta(int player, int ackedRevision)
     {
         if (ackedRevision <= 0 || !guestLooseStates.TryGetValue(player, out var state))

@@ -55,6 +55,26 @@ internal static class GuestInteractions
         Patch(harmony, typeof(Robot), nameof(Robot.TryCarry), nameof(CarryRobot));
         Patch(harmony, typeof(Robot), nameof(Robot.TryPlace), nameof(PlaceRobot));
         Patch(harmony, typeof(Inventory), nameof(Inventory.TryDropCarriedBox), nameof(DropBox));
+        PatchOptional(harmony, typeof(Door), "Interact", nameof(UseDoor));
+        PatchOptional(harmony, typeof(DoorHinge), "Interact", nameof(UseDoorHinge));
+        PatchOptional(harmony, typeof(CoinPile), "Interact", nameof(UseCoinPile));
+        PatchOptional(harmony, typeof(ShatterableTarget), nameof(ShatterableTarget.SetShattered), nameof(UseTarget));
+        PatchOptional(harmony, typeof(WorldService), nameof(WorldService.ReplantLostCarrots), nameof(UseReplant));
+        PatchOptional(harmony, typeof(Robot), nameof(Robot.PlayPetAnimation), nameof(UsePetRobot));
+        PatchOptional(harmony, typeof(Robot), nameof(Robot.TryInstallPropeller), nameof(UseInstallPropeller));
+        PatchOptional(harmony, typeof(Fountain), "Interact", nameof(UseFountain));
+        PatchOptional(harmony, typeof(CatCompanion), "Interact", nameof(UseCat));
+        PatchOptional(harmony, typeof(Chest), "Interact", nameof(UseChest));
+        PatchOptional(harmony, typeof(Collectable), "Interact", nameof(UseCollectable));
+        PatchOptional(harmony, typeof(PullableProp), "Interact", nameof(UsePullProp));
+        PatchOptional(harmony, typeof(PropellerBox), "Interact", nameof(UsePropellerBox));
+    }
+
+    private static void PatchOptional(Harmony harmony, Type type, string method, string callback)
+    {
+        var target = AccessTools.Method(type, method);
+        if (target != null)
+            harmony.Patch(target, prefix: new HarmonyMethod(typeof(GuestInteractions), callback));
     }
 
     private static void Patch(Harmony harmony, Type type, string method, string callback, bool postfix = false)
@@ -148,4 +168,33 @@ internal static class GuestInteractions
 
     private static bool PlaceRobot(Robot __instance, Ray __0, float __1, LayerMask __2) =>
         CoopBehaviour.Active?.RoutePlaceRobot(__instance, __0, __1, __2) != true;
+    private static bool UseDoor(Door __instance) => CoopBehaviour.Active?.RouteExtra(WorldAction.ToggleDoor, __instance) != true;
+    private static bool UseDoorHinge(DoorHinge __instance) => CoopBehaviour.Active?.RouteExtra(WorldAction.ToggleDoorHinge, __instance) != true;
+    private static bool UseCoinPile(CoinPile __instance) => CoopBehaviour.Active?.RouteExtra(WorldAction.TakeCoinPile, __instance) != true;
+    private static bool UseTarget(ShatterableTarget __instance, bool __0) => !__0 || CoopBehaviour.Active?.RouteExtra(WorldAction.ShatterTarget, __instance) != true;
+    private static bool UseReplant(ref int __result)
+    {
+        if (CoopBehaviour.Active?.RouteReplant() == true)
+        {
+            __result = 0;
+            return false;
+        }
+        return true;
+    }
+    private static bool UsePetRobot(Robot __instance) => CoopBehaviour.Active?.RouteActor(WorldAction.PetRobot, __instance) != true;
+    private static bool UseInstallPropeller(Robot __instance, ref bool __result)
+    {
+        if (CoopBehaviour.Active?.RouteActor(WorldAction.InstallPropeller, __instance) == true)
+        {
+            __result = false;
+            return false;
+        }
+        return true;
+    }
+    private static bool UseFountain(Fountain __instance) => CoopBehaviour.Active?.RouteExtra(WorldAction.UseFountain, __instance) != true;
+    private static bool UseCat(CatCompanion __instance) => CoopBehaviour.Active?.RouteExtra(WorldAction.BefriendCat, __instance) != true;
+    private static bool UseChest(Chest __instance) => CoopBehaviour.Active?.RouteExtra(WorldAction.OpenChest, __instance) != true;
+    private static bool UseCollectable(Collectable __instance) => CoopBehaviour.Active?.RouteExtra(WorldAction.TakeCollectable, __instance) != true;
+    private static bool UsePullProp(PullableProp __instance) => CoopBehaviour.Active?.RouteExtra(WorldAction.PullProp, __instance) != true;
+    private static bool UsePropellerBox(PropellerBox __instance) => CoopBehaviour.Active?.RouteExtra(WorldAction.OpenPropellerBox, __instance) != true;
 }

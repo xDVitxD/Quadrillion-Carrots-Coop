@@ -25,6 +25,8 @@ internal sealed class GuestActors : IDisposable
     private readonly Dictionary<(FarmActorKind Kind, byte Type), ToolMeshPart[]> toolMeshCache = new();
     private long nextLocalHide;
     private long nextSceneSweep;
+    private long nextBoxPush;
+    private ExplosiveCarrot? cachedExplosivePrefab;
 
     private readonly record struct ToolMeshPart(string Name, Vector3 LocalPosition, Quaternion LocalRotation, Vector3 LocalScale,
         Mesh Mesh, Material[] Materials);
@@ -41,8 +43,11 @@ internal sealed class GuestActors : IDisposable
             Box = state.Kind == FarmActorKind.Box ? item.TryCast<CarrotBox>() : null;
             Robot = state.Kind == FarmActorKind.Robot ? item.TryCast<Robot>() : null;
             Mandragora = state.Kind == FarmActorKind.Mandragora ? item.TryCast<Mandragora>() : null;
+            Explosive = state.Kind == FarmActorKind.ExplosiveCarrot ? item.TryCast<ExplosiveCarrot>() : null;
             MandragoraAnimator = Mandragora?.Animator;
+            RobotAnimator = Robot?.Animator;
             RobotPropellerBlade = Robot?._propellerBlade;
+            ExplosiveAnimator = Explosive?._animator;
         }
 
         public Component Item { get; }
@@ -52,8 +57,12 @@ internal sealed class GuestActors : IDisposable
         public CarrotBox? Box { get; }
         public Robot? Robot { get; }
         public Mandragora? Mandragora { get; }
+        public ExplosiveCarrot? Explosive { get; }
         public Animator? MandragoraAnimator { get; }
+        public Animator? RobotAnimator { get; }
+        public Animator? ExplosiveAnimator { get; }
         public Transform? RobotPropellerBlade { get; }
+        public bool RobotDigging { get; set; }
         public FarmActor State { get; set; }
         public Collider[]? DisabledColliders { get; set; }
         public Vector3 From { get; set; }
@@ -121,6 +130,11 @@ internal sealed class GuestActors : IDisposable
             {
                 if (mandragora != null && !ids.ContainsKey(mandragora.Pointer) && mandragora.gameObject.activeSelf)
                     mandragora.gameObject.SetActive(false);
+            }
+            foreach (var explosive in UnityObject.FindObjectsOfType<ExplosiveCarrot>(false))
+            {
+                if (explosive != null && !ids.ContainsKey(explosive.Pointer) && explosive.gameObject.activeSelf)
+                    explosive.gameObject.SetActive(false);
             }
         }
 
@@ -220,6 +234,7 @@ internal sealed class GuestActors : IDisposable
             FarmActorKind.Robot => Game.Config.GetRobotPrefab((RobotType)state.Type),
             FarmActorKind.Key => Game.Config.KeyPrefab,
             FarmActorKind.Mandragora => Game.Config.MandragoraPrefab,
+            FarmActorKind.ExplosiveCarrot => ResolveExplosivePrefab(),
             _ => null
         };
         if (prefab == null)
@@ -266,8 +281,41 @@ internal sealed class GuestActors : IDisposable
             foreach (var renderer in mandragora.GetComponentsInChildren<Renderer>(true))
                 renderer.enabled = true;
         }
+        if (item.TryCast<ExplosiveCarrot>() is { } explosive)
+        {
+            if (explosive._agent != null)
+                explosive._agent.enabled = false;
+            if (explosive._animator != null)
+            {
+                if (explosive._animator.applyRootMotion)
+                    explosive._animator.applyRootMotion = false;
+                explosive._animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+                explosive._animator.enabled = true;
+            }
+            foreach (var renderer in explosive.GetComponentsInChildren<Renderer>(true))
+                renderer.enabled = true;
+        }
         item.gameObject.SetActive(true);
         return item;
+    }
+
+    private ExplosiveCarrot? ResolveExplosivePrefab()
+    {
+        if (cachedExplosivePrefab != null)
+            return cachedExplosivePrefab;
+        try
+        {
+            var prop = typeof(GameConfig).GetProperty("ExplosiveCarrotPrefab");
+            if (prop?.GetValue(Game.Config) is ExplosiveCarrot fromCfg && fromCfg != null)
+                return cachedExplosivePrefab = fromCfg;
+        }
+        catch { }
+        foreach (var candidate in Resources.FindObjectsOfTypeAll<ExplosiveCarrot>())
+        {
+            if (candidate != null && !ids.ContainsKey(candidate.Pointer))
+                return cachedExplosivePrefab = candidate;
+        }
+        return null;
     }
 
     private Transform? AcquireToolVisual(FarmActor state)
@@ -411,6 +459,21 @@ internal sealed class GuestActors : IDisposable
                     animator.SetFloat(MandragoraAnimId.SPEED, 0f);
             }
         }
+        else if (replica.Explosive is { } explosive)
+        {
+            var sleeping = state.State.HasFlag(FarmActorState.Sleeping);
+            var armed = state.State.HasFlag(FarmActorState.Armed);
+            explosive._isArmed = armed;
+            if (armed)
+                explosive._armedTime = state.Quantity / 100f;
+            try { explosive.UpdateEmission(); } catch { }
+            if (replica.ExplosiveAnimator is { } animator)
+            {
+                animator.SetBool(ExplosiveCarrot.SLEEP, sleeping);
+                if (sleeping)
+                    animator.SetFloat(ExplosiveCarrot.SPEED, 0f);
+            }
+        }
 
         if (changedParent)
             transform.SetParent(anchor, !local);
@@ -442,37 +505,131 @@ internal sealed class GuestActors : IDisposable
         replica.State = state;
     }
 
+    public void ApplyRobotLooks(RobotLook[] looks)
+    {
+        for (var i = 0; i < looks.Length; i++)
+        {
+            var look = looks[i];
+            if (!replicas.TryGetValue(look.Id, out var replica) || replica.Robot is not { } robot)
+                continue;
+            if (replica.PurchaseUntil == 0)
+            {
+                var expr = (RobotFaceExpression)look.Expression;
+                if (robot._currentExpression != expr)
+                    robot.SetExpression(expr);
+            }
+            var isDigging = (look.Flags & 1) != 0;
+            var isSupportDown = (look.Flags & 2) != 0;
+            var hasHandBox = (look.Flags & 4) != 0;
+            var digVfxOn = (look.Flags & 8) != 0;
+            var takingOff = (look.Flags & 16) != 0;
+            var flying = (look.Flags & 32) != 0;
+            var hasPropeller = (look.Flags & 64) != 0;
+            replica.RobotDigging = isDigging;
+            if (replica.RobotAnimator is { } anim)
+            {
+                anim.SetBool(RobotAnimId.IS_DIGGING, isDigging);
+                anim.SetBool(RobotAnimId.IS_SUPPORT_DOWN, isSupportDown);
+                anim.SetFloat(RobotAnimId.DIG_SPEED, look.DigSpeed);
+                anim.SetFloat(RobotAnimId.LOADING_SPEED, look.LoadingSpeed);
+            }
+            if (robot.FakeInHandsBox != null && robot.FakeInHandsBox.activeSelf != hasHandBox)
+                robot.FakeInHandsBox.SetActive(hasHandBox);
+            if (robot.FakeBoxes != null)
+            {
+                for (var b = 0; b < robot.FakeBoxes.Length; b++)
+                {
+                    var fb = robot.FakeBoxes[b];
+                    if (fb != null && fb.activeSelf != (b < look.FakeBoxCount))
+                        fb.SetActive(b < look.FakeBoxCount);
+                }
+            }
+            if (robot.DigVfx != null)
+            {
+                if (digVfxOn && !robot.DigVfx.isPlaying) robot.DigVfx.Play();
+                else if (!digVfxOn && robot.DigVfx.isPlaying) robot.DigVfx.Stop();
+            }
+            robot.CollectedCarrotCount = look.CollectedCarrots;
+            robot._hasPropeller = hasPropeller;
+            robot._propellerFlying = flying;
+            robot._takingOff = takingOff;
+            if (robot._mountedPropeller != null && robot._mountedPropeller.activeSelf != hasPropeller)
+                robot._mountedPropeller.SetActive(hasPropeller);
+        }
+    }
+
     public void Animate(long now)
     {
         var dt = Time.unscaledDeltaTime;
+        var playerPos = world.Player != null ? world.Player.transform.position : Vector3.zero;
+        var canPushBox = world.Player != null && now >= nextBoxPush;
         foreach (var replica in replicas.Values)
         {
             if (replica.Item == null)
                 continue;
+            var moveSpeed = 0f;
             if (replica.ChangedAt != 0)
             {
                 var target = Position(replica.State);
                 var fraction = Math.Clamp((now - replica.ChangedAt) / (float)MotionIntervalMs, 0f, 1f);
                 replica.Transform.SetPositionAndRotation(Vector3.Lerp(replica.From, target, fraction),
                     Quaternion.Slerp(replica.FromRotation, TargetRotation(replica.State), fraction));
+                var dx = target.x - replica.From.x;
+                var dz = target.z - replica.From.z;
+                if (fraction < 1f)
+                    moveSpeed = Mathf.Sqrt(dx * dx + dz * dz) / (MotionIntervalMs / 1000f);
                 if (replica.MandragoraAnimator is { } animator)
                 {
                     var active = !replica.State.State.HasFlag(FarmActorState.Dead) && !replica.State.State.HasFlag(FarmActorState.Sleeping);
-                    var dx = target.x - replica.From.x;
-                    var dz = target.z - replica.From.z;
-                    var speed = active && fraction < 1f ? Mathf.Sqrt(dx * dx + dz * dz) / (MotionIntervalMs / 1000f) : 0f;
-                    animator.SetFloat(MandragoraAnimId.SPEED, speed);
+                    animator.SetFloat(MandragoraAnimId.SPEED, active ? moveSpeed : 0f);
+                }
+                if (replica.ExplosiveAnimator is { } expAnim)
+                {
+                    var sleeping = replica.State.State.HasFlag(FarmActorState.Sleeping);
+                    expAnim.SetFloat(ExplosiveCarrot.SPEED, sleeping ? 0f : moveSpeed);
                 }
                 if (fraction >= 1f)
                     replica.ChangedAt = 0;
             }
+            if (canPushBox && replica.Box is { } box && !box.IsCarried)
+            {
+                var delta = replica.Transform.position - playerPos;
+                delta.y = 0f;
+                if (delta.sqrMagnitude is > 0.01f and < 0.72f)
+                {
+                    nextBoxPush = now + 180;
+                    canPushBox = false;
+                    CoopBehaviour.Active?.RoutePushBox(replica.State.Id, delta.normalized);
+                }
+            }
             if (replica.Robot is { } robot)
             {
+                var flying = replica.State.State.HasFlag(FarmActorState.Flying) || robot._takingOff;
                 if (replica.State.State.HasFlag(FarmActorState.HasPropeller) && replica.RobotPropellerBlade is { } blade)
                 {
-                    var spin = replica.State.State.HasFlag(FarmActorState.Flying) ? 1440f : 360f;
+                    var spin = flying ? 1440f : 360f;
                     blade.Rotate(0f, spin * dt, 0f, Space.Self);
                 }
+                if (!flying && moveSpeed > 0.05f && robot._wheelMaterial != null)
+                {
+                    var offset = robot._textureOffset;
+                    offset.y = (offset.y + moveSpeed * robot.WheelSpeedScale * dt) % 1f;
+                    robot._textureOffset = offset;
+                    robot._wheelMaterial.mainTextureOffset = offset;
+                }
+                if (robot.MovementDust != null)
+                {
+                    var wantDust = !flying && moveSpeed > 0.25f && !robot.IsCarried;
+                    if (wantDust && !robot.MovementDust.isPlaying) robot.MovementDust.Play();
+                    else if (!wantDust && robot.MovementDust.isPlaying) robot.MovementDust.Stop();
+                }
+                try
+                {
+                    robot._digRequested = replica.RobotDigging;
+                    robot.UpdateCaveLight(dt);
+                    robot.UpdateRobotAudio(moveSpeed);
+                }
+                catch { }
                 if (replica.PurchaseUntil != 0 && now >= replica.PurchaseUntil)
                 {
                     robot.SetExpression(robot.IsSleeping ? RobotFaceExpression.PowerOff : RobotFaceExpression.Normal);

@@ -185,6 +185,17 @@ try {
 
     if ($usesScriptsLayout) {
         Get-ChildItem -LiteralPath $ModDir -File -Filter '*.ps1' -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+        $targetScripts = Join-Path $ModDir 'scripts'
+        if (Test-Path -LiteralPath $targetScripts -PathType Container) {
+            Get-ChildItem -LiteralPath $targetScripts -File -Filter '*.ps1' -ErrorAction SilentlyContinue |
+                Where-Object { $_.Name -ne 'Update.ps1' } | Remove-Item -Force -ErrorAction SilentlyContinue
+        }
+        foreach ($obsoleteBat in @('Host-Steam.bat', 'Guest-Steam.bat')) {
+            $ob = Join-Path $ModDir $obsoleteBat
+            if ((Test-Path -LiteralPath $ob -PathType Leaf) -and !(Test-Path -LiteralPath (Join-Path $sourceRoot $obsoleteBat) -PathType Leaf)) {
+                Remove-Item -LiteralPath $ob -Force -ErrorAction SilentlyContinue
+            }
+        }
     }
 
     # Copy all files from sourceRoot to ModDir (skipping bin/obj/.git)

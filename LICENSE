@@ -19,3 +19,7 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+---
+Third-Party Acknowledgements:
+Selected multiplayer synchronization patterns (anti-pause focus handling, robot visual state replication, and world extras synchronization) were adapted from CarrotCoop (MIT License, https://github.com/kaesoclarus/CarrotCoop).

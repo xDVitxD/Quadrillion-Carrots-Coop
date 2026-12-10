@@ -10,7 +10,8 @@ param(
     [switch] $HostRoom,
     [switch] $TeamFarm,
     [ValidateRange(1, 65535)]
-    [int] $RoomPort = 27021
+    [int] $RoomPort = 27021,
+    [switch] $SteamSpacewar
 )
 
 $ErrorActionPreference = 'Stop'
@@ -55,6 +56,9 @@ $baseArguments = @('-qc-coop-profile', $Profile)
 if ($LocalOnly) {
     $baseArguments += '-qc-coop-loopback'
 }
+if ($SteamSpacewar) {
+    $baseArguments += '-qc-coop-steam'
+}
 $gameArguments = $baseArguments + @('-logFile', $unityLog)
 if ($HostRoom) {
     $gameArguments += @('-qc-coop-host', $RoomPort)
@@ -71,6 +75,10 @@ function Start-Game([string[]] $Arguments, [string] $Invite, [string] $GuestRequ
     $start.EnvironmentVariables.Remove('QC_COOP_GUEST_REQUEST')
     if ($Invite) { $start.EnvironmentVariables['QC_COOP_INVITE'] = $Invite }
     if ($GuestRequest) { $start.EnvironmentVariables['QC_COOP_GUEST_REQUEST'] = $GuestRequest }
+    if ($SteamSpacewar) {
+        $start.EnvironmentVariables['SteamAppId'] = '480'
+        $start.EnvironmentVariables['SteamGameId'] = '480'
+    }
     $game = [Diagnostics.Process]::Start($start)
     try {
         $game.WaitForExit()
@@ -82,7 +90,17 @@ function Start-Game([string[]] $Arguments, [string] $Invite, [string] $GuestRequ
 
 $requestDirectory = $null
 $temporaryWorld = $null
+$steamAppIdFile = Join-Path $GameDir 'steam_appid.txt'
+$hadSteamAppId = $false
+$previousSteamAppId = $null
 try {
+    if ($SteamSpacewar) {
+        if (Test-Path -LiteralPath $steamAppIdFile -PathType Leaf) {
+            $hadSteamAppId = $true
+            $previousSteamAppId = [IO.File]::ReadAllText($steamAppIdFile)
+        }
+        [IO.File]::WriteAllText($steamAppIdFile, '480', [Text.Encoding]::ASCII)
+    }
     if (!$canUseTemporaryWorld) {
         $gameExitCode = Start-Game $gameArguments $Join
     } elseif (!$Guest -and !$Join) {
@@ -103,6 +121,12 @@ try {
         $gameExitCode = Start-Game ($baseArguments + @('-qc-coop-guest', $nonce, '-logFile', $unityLog)) $Join
     }
 } finally {
+    if ($SteamSpacewar) {
+        try {
+            if ($hadSteamAppId) { [IO.File]::WriteAllText($steamAppIdFile, $previousSteamAppId) }
+            elseif (Test-Path -LiteralPath $steamAppIdFile -PathType Leaf) { Remove-Item -LiteralPath $steamAppIdFile -Force -ErrorAction SilentlyContinue }
+        } catch {}
+    }
     foreach ($directory in @($temporaryWorld, $requestDirectory)) {
         if ($directory -and (Test-Path -LiteralPath $directory -PathType Container)) {
             $item = Get-Item -LiteralPath $directory -Force

@@ -105,6 +105,16 @@ function Set-Plugin($Target, $Binary, [switch] $KeepPrevious) {
 }
 
 function Install-Plugin($Target) {
+    $prebuilt = Join-Path $ModDir 'prebuilt\QuadrillionCarrotsCoop.dll'
+    $hasDotnet = $null -ne (Get-Command dotnet -ErrorAction SilentlyContinue)
+    if ((Test-Path -LiteralPath $prebuilt -PathType Leaf) -and !$hasDotnet) {
+        Write-Host 'Using prebuilt QuadrillionCarrotsCoop.dll (no .NET SDK required).' -ForegroundColor Cyan
+        Set-Plugin $Target $prebuilt -KeepPrevious
+        return
+    }
+    if (!$hasDotnet) {
+        throw 'No prebuilt DLL found and .NET SDK is not installed. Install .NET 6+ SDK or download a release with prebuilt DLL.'
+    }
     dotnet build (Join-Path $SrcDir 'QuadrillionCarrotsCoop.csproj') -c Release "-p:GameDir=$Target" --nologo
     if ($LASTEXITCODE -ne 0) { throw 'Could not build Quadrillion Carrots Coop.' }
     Set-Plugin $Target (Join-Path $SrcDir 'bin\Release\net6.0\QuadrillionCarrotsCoop.dll') -KeepPrevious

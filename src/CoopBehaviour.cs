@@ -16,7 +16,7 @@ namespace QuadrillionCarrotsCoop;
 
 public sealed class CoopBehaviour : MonoBehaviour
 {
-    private enum RoomField { None, Address, Port, Invite, ShareAddress }
+    private enum RoomField { None, Address, Port, Invite, ShareAddress, Nickname }
     private enum RoomPage { Main, Fields, Upgrades }
     private enum GuestReload { None, Requested, Menu, Gameplay }
 
@@ -54,11 +54,15 @@ public sealed class CoopBehaviour : MonoBehaviour
     private NativeFarmUpgrades? guestUpgrades;
     private GuestRoots? guestRoots;
     private GuestActors? guestActors;
+    private WorldExtrasSync? guestExtras;
+    private SocialOverlay? socialOverlay;
+    private CoopStats? coopStats;
     private (WorldAction Action, int Target, BedPosition Point, int Level, int Farm, long Expires, bool Priority)? queuedPickup;
     private int lastHandActionFrame = -1;
     private int lastFeedback;
     private int lastInteractionAudio;
     private readonly List<Vector3> tickExplosions = new();
+    private readonly List<int> scratchHarvestIds = new();
     private bool usedSharedWorld;
     private bool followHostZones;
     private bool teamFarmEnabled;
@@ -75,6 +79,7 @@ public sealed class CoopBehaviour : MonoBehaviour
     private long saleNoticeUntil;
     private bool wasSalePending;
     private bool panelOpen;
+    private bool forcedCursorUnlock;
     private RoomPage roomPage;
     private int fieldPage;
     private bool showOpenFieldsOnly;
@@ -98,12 +103,18 @@ public sealed class CoopBehaviour : MonoBehaviour
         if (CoopProfile.Name == null)
             return;
 
-        if (Environment.GetEnvironmentVariable("QC_COOP_INVITE") is { } invite)
-        {
+        if (SteamRelay.PreferSteamMode)
+            SteamRelay.EnsureInitialized();
+        var startupInvite = Environment.GetEnvironmentVariable("QC_COOP_INVITE");
+        if (!string.IsNullOrWhiteSpace(startupInvite))
             Environment.SetEnvironmentVariable("QC_COOP_INVITE", null);
+        else if (SteamRelay.TryReadLaunchInvite(out var steamLaunchInvite))
+            startupInvite = steamLaunchInvite;
+        if (!string.IsNullOrWhiteSpace(startupInvite))
+        {
             panelOpen = true;
-            if (FillInvite(invite))
-                StartSession(false);
+            if (FillInvite(startupInvite))
+                JoinFromMenu();
             return;
         }
 
@@ -120,6 +131,51 @@ public sealed class CoopBehaviour : MonoBehaviour
     private void Update()
     {
         var now = Environment.TickCount64;
+        socialOverlay ??= new SocialOverlay();
+        coopStats ??= new CoopStats();
+        SteamRelay.Tick();
+        if (SteamRelay.TryConsumeRichPresenceInvite(out var rpInvite))
+        {
+            if (session != null)
+                StopSession("Joining Steam invite...");
+            panelOpen = true;
+            if (FillInvite(rpInvite))
+                JoinFromMenu();
+            return;
+        }
+        if (session == null)
+            SteamRelay.ScanHostingFriends(now);
+        NoPause.Tick(Game.World, IsConnectedWithPeers);
+        if (session != null)
+        {
+            session.LocalPreferredColor = socialOverlay.PreferredColor;
+            session.LocalPreferredSkin = socialOverlay.PreferredSkin;
+            session.LocalDisplayName = socialOverlay.EffectiveName;
+        }
+        var activeWorld = PlayableWorld();
+        var needCursor = activeWorld != null && activeWorld.IsLoaded && !activeWorld.IsPaused && (panelOpen || socialOverlay.IsChatOpen);
+        var blockMove = activeWorld != null && activeWorld.IsLoaded && !activeWorld.IsPaused && (socialOverlay.IsChatOpen || (panelOpen && focusedField != RoomField.None));
+        NoPause.SetUiInputLock(activeWorld, blockMove);
+        if (needCursor)
+        {
+            if (Cursor.lockState != CursorLockMode.None || !Cursor.visible)
+            {
+                Cursor.lockState = CursorLockMode.None;
+                Cursor.visible = true;
+                forcedCursorUnlock = true;
+            }
+        }
+        else if (forcedCursorUnlock)
+        {
+            forcedCursorUnlock = false;
+            if (activeWorld != null && activeWorld.IsLoaded && !activeWorld.IsPaused && !NoPause.IsMenuOpen)
+            {
+                Cursor.lockState = CursorLockMode.Locked;
+                Cursor.visible = false;
+            }
+        }
+        socialOverlay.Tick(session, activeWorld, activeWorld != null ? ReadLocalPose(activeWorld) : null, now);
+        coopStats.Tick(session, now);
         if (session == null)
         {
             if (pendingGuestJoin is { } pending)
@@ -299,7 +355,19 @@ public sealed class CoopBehaviour : MonoBehaviour
         }
 
         var world = Game.World;
-        var canManageRoom = world == null || !world.IsLoaded || world.IsPaused;
+        var canManageRoom = world == null || !world.IsLoaded || world.IsPaused || panelOpen;
+        if (session == null && SteamRelay.ActiveFriendHost is { } friendHost)
+        {
+            GUI.Box(new Rect(14, 14, 420, 28), $"{friendHost.FriendName} is hosting Coop — press F7 to join!");
+            if (input.type == EventType.KeyUp && input.keyCode == KeyCode.F7)
+            {
+                input.Use();
+                if (FillInvite(friendHost.InviteLink))
+                    JoinFromMenu();
+                return;
+            }
+        }
+        socialOverlay?.DrawHud(input, session, world, avatars, coopStats ??= new CoopStats(), Environment.TickCount64, blockHotkeys: panelOpen || focusedField != RoomField.None);
         if (rejoinAttempt != 0)
         {
             var status = rejoinDeadline != 0 ? "Rejoining room..." : $"Rejoining room ({rejoinAttempt}/{LegacyRejoinAttempts})...";
@@ -346,10 +414,13 @@ public sealed class CoopBehaviour : MonoBehaviour
 
         if (session == null)
         {
-            GUI.Box(new Rect(left, 12, width, 220), "Quadrillion Carrots - Online (F8)");
+            GUI.Box(new Rect(left, 12, width, 304), "Quadrillion Carrots - Online (F8)");
             DrawConnectionForm(x, contentWidth);
-            GUI.Label(new Rect(x, 168, contentWidth, 24), notice);
-            DrawProfile(x, 206, contentWidth);
+            DrawNicknameRow(x, 168, contentWidth);
+            DrawAvatarSkinPicker(x, 196, contentWidth);
+            DrawAvatarColorPicker(x, 224, contentWidth);
+            GUI.Label(new Rect(x, 252, contentWidth, 24), notice);
+            DrawProfile(x, 290, contentWidth);
             return;
         }
 
@@ -364,12 +435,21 @@ public sealed class CoopBehaviour : MonoBehaviour
             return;
         }
 
-        var harvestRows = (session.Players.Count + 1) / 2;
-        var playerTop = session.Bed != null ? 264 : 240;
-        var height = harvestRows > 0 ? playerTop + 21 + harvestRows * HarvestRowHeight : 247;
+        var harvestRows = session.Players.Count;
+        var hasUpdate = UpdateChecker.AvailableVersion != null;
+        var nickRowY = session.Bed != null ? 264f : 240f;
+        var skinRowY = nickRowY + 28f;
+        var colorRowY = skinRowY + 28f;
+        var playerTop = colorRowY + 30f + (hasUpdate ? 22f : 0f);
+        var height = harvestRows > 0 ? playerTop + 26f + harvestRows * HarvestRowHeight : colorRowY + 56f;
         GUI.Box(new Rect(left, 12, width, height), "Quadrillion Carrots - Online (F8)");
         DrawRoomControls(x, contentWidth);
         GUI.Label(new Rect(x, 190, contentWidth, 24), notice);
+        DrawNicknameRow(x, nickRowY, contentWidth);
+        DrawAvatarSkinPicker(x, skinRowY, contentWidth);
+        DrawAvatarColorPicker(x, colorRowY, contentWidth);
+        if (hasUpdate)
+            GUI.Label(new Rect(x, colorRowY + 28f, contentWidth, 22f), $"Update available: v{UpdateChecker.AvailableVersion} — run Update.bat");
         if (session is { Players.Count: > 0 } room)
             DrawHarvest(room, x, contentWidth, playerTop);
         DrawProfile(x, height - 12, contentWidth);
@@ -405,15 +485,42 @@ public sealed class CoopBehaviour : MonoBehaviour
             GUI.Label(new Rect(x + 104, 72, width - 104, 24), shareAddress);
         else
         {
+            var steamReady = SteamRelay.IsAvailable;
+            var steamBtnWidth = steamReady ? 92f : 0f;
             var tunnelWidth = natMapper != null && !natMapper.IsTunnelActive ? 104f : 0f;
-            var fieldWidth = width - 104 - (tunnelWidth > 0 ? tunnelWidth + 6f : 0f);
+            var extraWidth = (tunnelWidth > 0 ? tunnelWidth + 6f : 0f) + (steamBtnWidth > 0 ? steamBtnWidth + 6f : 0f);
+            var fieldWidth = width - 104 - extraWidth;
             var updated = DrawField(new Rect(x + 104, 73, fieldWidth, 22), RoomField.ShareAddress, shareAddress, 253);
             if (updated != shareAddress)
             {
                 shareAddress = updated;
                 shareAddressEdited = true;
             }
-            if (tunnelWidth > 0 && GUI.Button(new Rect(x + 104 + fieldWidth + 6f, 72, tunnelWidth, 24), "Internet tunnel"))
+            var btnX = x + 104 + fieldWidth + 6f;
+            if (steamBtnWidth > 0)
+            {
+                var isSteamAddr = SteamRelay.TryParseHost(shareAddress, out _);
+                var btnLabel = isSteamAddr ? "Invite Steam" : $"Steam ({SteamRelay.AppId})";
+                if (GUI.Button(new Rect(btnX, 72, steamBtnWidth, 24), btnLabel))
+                {
+                    var steamAddr = SteamRelay.FormatHostAddress(SteamRelay.MySteamId);
+                    shareAddress = steamAddr;
+                    shareAddressEdited = true;
+                    if (RoomInvite.TryCreateFromEndpoint(steamAddr, sessionPort, session!.InviteCode!, out var steamInvite))
+                    {
+                        if (isSteamAddr && SteamRelay.OpenInviteOverlay(steamInvite.ToString()))
+                            notice = "Steam invite overlay opened.";
+                        else
+                        {
+                            SteamRelay.SetHostInvite(steamInvite.ToString());
+                            GUIUtility.systemCopyBuffer = steamInvite.ToString();
+                            notice = $"Steam ({SteamRelay.AppId}) invite link copied!";
+                        }
+                    }
+                }
+                btnX += steamBtnWidth + 6f;
+            }
+            if (tunnelWidth > 0 && GUI.Button(new Rect(btnX, 72, tunnelWidth, 24), "Internet tunnel"))
             {
                 shareAddressEdited = false;
                 natMapper!.RequestTunnel();
@@ -697,23 +804,75 @@ public sealed class CoopBehaviour : MonoBehaviour
         _ => null
     };
 
-    [HideFromIl2Cpp]
-    private static void DrawHarvest(PresenceSession room, float x, float width, float playerTop)
+    private void DrawNicknameRow(float x, float y, float width)
     {
-        GUI.Label(new Rect(x, 216, width, 24), $"Team harvest: {room.RoomCarrotsCollected:N0}");
+        if (socialOverlay == null)
+            return;
+        if (socialOverlay.UsingSteamName)
+        {
+            GUI.Label(new Rect(x, y, width, 24), $"Nickname: {socialOverlay.EffectiveName} (Steam)");
+            return;
+        }
+        GUI.Label(new Rect(x, y, 100, 24), "Nickname");
+        var edited = DrawField(new Rect(x + 102, y + 1, width - 102, 22), RoomField.Nickname, socialOverlay.CustomName, 24);
+        if (edited != socialOverlay.CustomName)
+            socialOverlay.SetCustomName(edited);
+    }
+
+    private void DrawAvatarSkinPicker(float x, float y, float width)
+    {
+        var current = socialOverlay?.PreferredSkin ?? 0;
+        GUI.Label(new Rect(x, y, 128, 24), $"Character: {RemoteAvatar.SkinName(current)}");
+        if (GUI.Button(new Rect(x + 132, y, 52, 22), "Prev"))
+            socialOverlay?.SetPreferredSkin((byte)(current == 0 ? RemoteAvatar.SkinCount - 1 : current - 1));
+        if (GUI.Button(new Rect(x + 188, y, 52, 22), "Next"))
+            socialOverlay?.SetPreferredSkin((byte)((current + 1) % RemoteAvatar.SkinCount));
+        GUI.Label(new Rect(x + 248, y, width - 248, 22), $"({current + 1}/{RemoteAvatar.SkinCount}) live switch");
+    }
+
+    private void DrawAvatarColorPicker(float x, float y, float width)
+    {
+        var current = socialOverlay?.PreferredColor ?? 0;
+        GUI.Label(new Rect(x, y, 128, 24), $"Avatar color: {RemoteAvatar.ColorName(current)}");
+        if (GUI.Button(new Rect(x + 132, y, 52, 22), "Prev"))
+            socialOverlay?.SetPreferredColor((byte)(current == 0 ? RemoteAvatar.PaletteCount : current - 1));
+        if (GUI.Button(new Rect(x + 188, y, 52, 22), "Next"))
+            socialOverlay?.SetPreferredColor((byte)(current >= RemoteAvatar.PaletteCount ? 0 : current + 1));
+        if (GUI.Button(new Rect(x + 244, y, 52, 22), "Auto"))
+            socialOverlay?.SetPreferredColor(0);
+        if (session != null)
+            GUI.Label(new Rect(x + 300, y, width - 300, 22), "Enter:Chat F6:Quick F10");
+    }
+
+    [HideFromIl2Cpp]
+    private void DrawHarvest(PresenceSession room, float x, float width, float playerTop)
+    {
+        GUI.Label(new Rect(x, 216, width, 24), $"Team harvest: {room.RoomCarrotsCollected:N0}  |  MMB: Ping  |  Shift+MMB: Waypoint");
         if (room.Bed is { } bed)
             GUI.Label(new Rect(x, 240, width, 24), $"Shared bed: {bed.Remaining}/{SharedBed.Size} carrots left");
-        var index = 0;
-        foreach (var (id, player) in room.Players.OrderBy(entry => entry.Key))
+        scratchHarvestIds.Clear();
+        foreach (var pid in room.Players.Keys)
+            scratchHarvestIds.Add(pid);
+        scratchHarvestIds.Sort();
+        for (var row = 0; row < scratchHarvestIds.Count; row++)
         {
-            var name = id == SessionTransport.HostId ? "Host" : $"Player {id}";
+            var id = scratchHarvestIds[row];
+            var player = room.Players[id];
+            var name = room.GetDisplayName(id);
             if (id == room.LocalId)
                 name += " (you)";
-            var column = index % 2;
-            var row = index / 2;
-            GUI.Label(new Rect(x + column * width / 2, playerTop + row * HarvestRowHeight, width / 2, HarvestRowHeight),
-                $"{name}: {player.TotalCarrotsCollected:N0}");
-            index++;
+            var ping = room.GetPingMs(id);
+            var pingText = ping > 0 ? $" [{ping}ms]" : "";
+            var canKick = room.IsHost && id != SessionTransport.HostId;
+            var labelW = canKick ? width - 64f : width;
+            var rowY = playerTop + row * HarvestRowHeight;
+            GUI.Label(new Rect(x, rowY, labelW, HarvestRowHeight),
+                $"{name}{pingText}: {player.TotalCarrotsCollected:N0}");
+            if (canKick && GUI.Button(new Rect(x + width - 58f, rowY, 54f, 20f), "Kick"))
+            {
+                if (room.KickPlayer(id))
+                    notice = $"Kicked {name}.";
+            }
         }
     }
 
@@ -892,7 +1051,7 @@ public sealed class CoopBehaviour : MonoBehaviour
             return;
         if (session.SupportsWorld)
         {
-            if (input.type == EventType.KeyUp && input.keyCode == KeyCode.F10 &&
+            if (!session.SupportsSocial && input.type == EventType.KeyUp && input.keyCode == KeyCode.F10 &&
                 ReadLocalPose(world) is { } pose && session.TryPing(pose))
             {
                 nextSnapshot = 0;
@@ -1231,7 +1390,17 @@ public sealed class CoopBehaviour : MonoBehaviour
             {
                 var tunnelEndpoint = Environment.GetEnvironmentVariable("QC_COOP_PUBLIC_ENDPOINT")?.Trim();
                 shareAddressEdited = false;
-                if (!string.IsNullOrEmpty(tunnelEndpoint))
+                var steamOk = !loopbackOnly && SteamRelay.EnsureInitialized();
+                if (steamOk)
+                    SteamRelay.StartHostBridge(room.Port);
+                if (SteamRelay.PreferSteamMode && steamOk)
+                {
+                    shareAddress = SteamRelay.FormatHostAddress(SteamRelay.MySteamId);
+                    if (RoomInvite.TryCreateFromEndpoint(shareAddress, room.Port, session!.InviteCode!, out var steamInvite))
+                        SteamRelay.SetHostInvite(steamInvite.ToString());
+                    notice = $"Steam P2P ready (AppID {SteamRelay.AppId}). Copy invite link or click Invite Steam.";
+                }
+                else if (!string.IsNullOrEmpty(tunnelEndpoint))
                 {
                     shareAddress = tunnelEndpoint;
                     notice = $"Internet tunnel active: {tunnelEndpoint}";
@@ -1239,7 +1408,7 @@ public sealed class CoopBehaviour : MonoBehaviour
                 else
                 {
                     shareAddress = RoomInvite.SuggestAddress(loopbackOnly);
-                    notice = "";
+                    notice = SteamRelay.PreferSteamMode && !steamOk ? (SteamRelay.StatusError ?? "Steam not running.") : "";
                     if (!loopbackOnly)
                         natMapper = NatMapper.Start(room.Port);
                 }
@@ -1309,6 +1478,7 @@ public sealed class CoopBehaviour : MonoBehaviour
     private bool AwaitsSharedWorld => CoopProfile.IsGuest && session is { SupportsSharedWorld: true } room &&
         (room.Farm != null || room.HostTeam.Mode is TeamWorldMode.Loading or TeamWorldMode.Unavailable);
     private bool UsesSharedWorld => guestWorld != null && session?.Query?.Catalog == guestWorld.Id && session.Projection?.Catalog == guestWorld.Id;
+    internal bool IsConnectedWithPeers => session != null && session.Players.Count > 1;
     internal bool BlocksLocalActions => CoopProfile.IsGuest && (usedSharedWorld || AwaitsSharedWorld || session is { Players.Count: 0 });
     internal bool SuppressHostAudio => session is { IsHost: true, ActingGuest: > 0 } || TeamFarm.IsInGuestScope;
     internal TeamFarm? HostFarm { [HideFromIl2Cpp] get => teamFarm; }
@@ -1326,8 +1496,16 @@ public sealed class CoopBehaviour : MonoBehaviour
     internal void TrackLuck(Vector3 position)
     {
         if (session is { IsHost: true } room && teamFarm is { } farm)
-            room.RecordFeedback(room.ActingGuest, farm.Scene, FeedbackKind.Coins, new BedPosition(position.x, position.y, position.z));
+        {
+            var actorId = room.ActingGuest;
+            coopStats?.RecordSale(actorId);
+            room.RecordFeedback(actorId, farm.Scene, FeedbackKind.Coins, new BedPosition(position.x, position.y, position.z));
+            room.RecordFeedback(actorId, farm.Scene, FeedbackKind.Sale, new BedPosition(position.x, position.y, position.z));
+        }
     }
+
+    [HideFromIl2Cpp]
+    internal void OnHostReplanted() => teamFarm?.OnHostReplanted();
 
     [HideFromIl2Cpp]
     internal void TrackExplosion(Vector3 position, float radius)
@@ -1399,7 +1577,10 @@ public sealed class CoopBehaviour : MonoBehaviour
             guestUpgrades = session.SupportsPersonalWorld ? NativeFarmUpgrades.Create(world) : null;
             guestRoots = guestWorld != null ? new GuestRoots(guestWorld, world.Player.gameObject.scene) : null;
             if (guestWorld != null)
+            {
                 guestActors = new GuestActors(world);
+                guestExtras = WorldExtrasSync.Create(world);
+            }
         }
         if (session.SupportsPersonalWorld && (guestWorld?.Id != session.HostTeam.Catalog || guestUpgrades?.Id != session.HostTeam.Upgrades))
             return;
@@ -1427,6 +1608,11 @@ public sealed class CoopBehaviour : MonoBehaviour
         }
         guestRoots.ApplyPickups(session.Pickups, applyNow);
         guestActors!.Apply(projection.Actors ?? Array.Empty<FarmActor>(), session.LocalId);
+        if (session.SupportsWorldExtras && session.WorldExtras is { } extrasState)
+        {
+            guestExtras?.Apply(extrasState, guestRoots);
+            guestActors.ApplyRobotLooks(extrasState.RobotLooks);
+        }
         if (session.SupportsTutorial && world.Tutorial is { } tutorial)
         {
             var objective = session.TutorialObjective ?? "";
@@ -1467,6 +1653,7 @@ public sealed class CoopBehaviour : MonoBehaviour
         guestRoots = null;
         guestWorld = null;
         guestUpgrades = null;
+        guestExtras = null;
     }
 
     [HideFromIl2Cpp]
@@ -1507,6 +1694,16 @@ public sealed class CoopBehaviour : MonoBehaviour
 
     [HideFromIl2Cpp]
     internal bool RouteObject(WorldAction action, Component target) => RouteInteraction(action, guestWorld?.IndexOf(action, target) ?? -1, queuePickup: true, priority: true);
+
+    [HideFromIl2Cpp]
+    internal bool RouteExtra(WorldAction action, Component target) => RouteInteraction(action, guestExtras?.IndexOf(action, target) ?? -1, queuePickup: true, priority: true);
+
+    [HideFromIl2Cpp]
+    internal bool RouteReplant() => RouteInteraction(WorldAction.ReplantCarrots, 0, queuePickup: true, priority: true);
+
+    [HideFromIl2Cpp]
+    internal void RoutePushBox(int actorId, Vector3 direction) =>
+        RouteInteraction(WorldAction.PushBox, actorId, new BedPosition(direction.x, 0f, direction.z));
 
     [HideFromIl2Cpp]
     internal bool RouteStation(SellPoint station) => RouteObject(!station.IsUnlocked ? WorldAction.BuyStation :
@@ -1639,10 +1836,11 @@ public sealed class CoopBehaviour : MonoBehaviour
             if (id == session.LocalId || player.Pose is not { } target || target.Scene != scene.Value)
                 continue;
 
+            var skin = session.GetAvatarSkin(id);
             if (avatars.TryGetValue(id, out var avatar))
-                avatar.SetTarget(target, player.Equipment, color);
+                avatar.SetTarget(target, player.Equipment, color, skin);
             else
-                avatars.Add(id, new RemoteAvatar(id, target, player.Equipment, color));
+                avatars.Add(id, new RemoteAvatar(id, target, player.Equipment, color, skin));
         }
     }
 
@@ -1694,6 +1892,24 @@ public sealed class CoopBehaviour : MonoBehaviour
                 var radius = Math.Clamp(effect.Player / 100f, 1f, 30f);
                 world.PlayExplosionVfx(point, radius);
                 guestRoots?.ApplyExplosionVisual(point, radius);
+                if (hasViewer)
+                {
+                    var toPlayer = viewerPos - point;
+                    var blastRange = radius + 1.5f;
+                    var distSq = toPlayer.sqrMagnitude;
+                    if (distSq < blastRange * blastRange && world.Player != null)
+                    {
+                        var dir = distSq > 0.01f ? toPlayer.normalized : Vector3.up;
+                        var push = (1f - Mathf.Sqrt(distSq) / blastRange) * 6.5f;
+                        try { world.Player.transform.position += (dir * 0.45f + Vector3.up * 0.35f) * Math.Clamp(push * 0.15f, 0.1f, 1.2f); } catch { }
+                    }
+                }
+            }
+            else if (effect.Kind == FeedbackKind.Sale && !room.IsHost && UsesSharedWorld && world.Player is { } saleViewer && saleViewer.LuckParticle != null)
+            {
+                var point = new Vector3(effect.Position.X, effect.Position.Y, effect.Position.Z);
+                saleViewer.EmitLuckParticles(point + Vector3.up * 0.8f);
+                coopStats?.RecordSale(effect.Player);
             }
         }
     }
@@ -1761,6 +1977,7 @@ public sealed class CoopBehaviour : MonoBehaviour
     private void ClearRoom()
     {
         queuedPickup = null;
+        SteamRelay.StopHostBridge();
         natMapper?.Dispose();
         natMapper = null;
         lastNatStatus = null;
@@ -1800,6 +2017,11 @@ public sealed class CoopBehaviour : MonoBehaviour
 
     private void OnDestroy()
     {
+        if (session != null)
+            coopStats?.Save(session);
+        socialOverlay?.Dispose();
+        socialOverlay = null;
+        SteamRelay.Shutdown();
         firstPersonHands?.Dispose();
         if (Active == this)
             Active = null;

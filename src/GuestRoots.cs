@@ -35,6 +35,8 @@ internal sealed class GuestRoots : IDisposable
     // Reusable scratch collections to avoid GC spikes every 100ms.
     private readonly Dictionary<RootPageId, ulong[]> scratchPages = new();
     private readonly HashSet<RootPageId> scratchDirtyPages = new();
+    private readonly List<(byte Manager, CarrotManagerBurst.Chunk Chunk, float Distance)> scratchNearby = new();
+    private readonly HashSet<RootPageId> scratchQueryPages = new();
     private readonly HashSet<(byte Manager, IntPtr Pointer)> scratchActiveChunks = new();
     private readonly List<(byte Manager, IntPtr Pointer)> scratchStaleChunks = new();
     private readonly List<(byte Manager, Vector2Int Coordinate)> scratchStaleChanged = new();
@@ -121,7 +123,7 @@ internal sealed class GuestRoots : IDisposable
         if (now < scanAt)
             return query;
         scanAt = now + ScanIntervalMs;
-        var nearby = new List<(byte Manager, CarrotManagerBurst.Chunk Chunk, float Distance)>();
+        scratchNearby.Clear();
         var maxDistSq = (float)ViewDistance * ViewDistance;
         for (byte index = 0; index < catalog.Managers.Count; index++)
         {
@@ -138,26 +140,27 @@ internal sealed class GuestRoots : IDisposable
                 var z = center.z - pose.Z;
                 var distance = x * x + z * z;
                 if (distance <= maxDistSq)
-                    nearby.Add((index, chunk, distance));
+                    scratchNearby.Add((index, chunk, distance));
             }
         }
 
-        nearby.Sort((a, b) => a.Distance.CompareTo(b.Distance));
-        var pages = new HashSet<RootPageId>();
-        for (var i = 0; i < nearby.Count && pages.Count < SharedWorldPacket.MaxPages; i++)
+        scratchNearby.Sort((a, b) => a.Distance.CompareTo(b.Distance));
+        scratchQueryPages.Clear();
+        for (var i = 0; i < scratchNearby.Count && scratchQueryPages.Count < SharedWorldPacket.MaxPages; i++)
         {
-            var (manager, chunk, _) = nearby[i];
+            var (manager, chunk, _) = scratchNearby[i];
             var ids = FarmRoots.ReadSlots(chunk.PersistentId);
             for (var s = 0; s < ids.Length; s++)
             {
                 var id = ids[s];
                 if (id >= 0)
-                    pages.Add(new RootPageId(manager, id / RootPageId.Bits));
-                if (pages.Count == SharedWorldPacket.MaxPages)
+                    scratchQueryPages.Add(new RootPageId(manager, id / RootPageId.Bits));
+                if (scratchQueryPages.Count == SharedWorldPacket.MaxPages)
                     break;
             }
         }
-        query = new WorldQuery(catalog.Id, pages.ToArray());
+        var pageArr = scratchQueryPages.Count == 0 ? Array.Empty<RootPageId>() : scratchQueryPages.ToArray();
+        query = new WorldQuery(catalog.Id, pageArr);
         return query;
     }
 
@@ -583,6 +586,36 @@ internal sealed class GuestRoots : IDisposable
     {
         model.Renderer.enabled = false;
         availableModels.Push(model);
+    }
+
+    public void ResetForReplant()
+    {
+        appliedPages.Clear();
+        appliedDamage.Clear();
+        chunkPages.Clear();
+        lifts.Clear();
+        foreach (var (key, entry) in changedChunks)
+        {
+            var manager = catalog.Managers[key.Manager];
+            if (manager == null || !manager._isReady || !manager._chunks.TryGetValue(key.Coordinate, out var chunk) ||
+                chunk == null || chunk.Pointer != entry.Pointer)
+                continue;
+            var ids = FarmRoots.ReadSlots(chunk.PersistentId);
+            var dirty = false;
+            for (var slot = 0; slot < ids.Length; slot++)
+            {
+                if (entry.Health.TryGetValue(ids[slot], out var health))
+                    SetHealth(chunk, slot, health);
+                if (entry.Scales.TryGetValue(ids[slot], out var scale))
+                {
+                    SetScaleFast(chunk, slot, scale);
+                    dirty = true;
+                }
+            }
+            if (dirty)
+                chunk.RenderCacheDirty = true;
+        }
+        changedChunks.Clear();
     }
 
     public int LooseIdAt(Vector3 point)

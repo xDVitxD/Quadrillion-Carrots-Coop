@@ -9,18 +9,19 @@ internal enum WorldAction : byte
 {
     None, Gate, Station, BuyStation, UseTool, TakeTool, BuyTool, ActivateStone, BuyTeleport,
     TakeBox, DropBox, SellBox, BuyRobot, CarryRobot, PlaceRobot, TakeKey, ClaimFieldKey, ActivateChainStone, TakeLooseRoot, TakeMandragora,
-    BuyUpgrade
+    BuyUpgrade, ToggleDoor, ToggleDoorHinge, UseElevator, TakeCoinPile, ShatterTarget, ReplantCarrots, OpenSafe, PetRobot, InstallPropeller,
+    UseFountain, BefriendCat, OpenChest, TakeCollectable, PullProp, OpenPropellerBox, PushBox
 }
 
 internal readonly record struct WorldOrder(int Sequence, int Farm, WorldAction Action, int Target, BedPosition Point = default, int Level = 0)
 {
     public bool IsValid => Sequence > 0 && Farm > 0 && (Action == WorldAction.BuyUpgrade
         ? Target is >= 0 and < SharedWorldPacket.MaxUpgrades && Level is >= 0 and < ushort.MaxValue && Point == default
-        : Level == 0 && Action is >= WorldAction.Gate and <= WorldAction.TakeMandragora &&
+        : Level == 0 && Action is (>= WorldAction.Gate and <= WorldAction.TakeMandragora) or (>= WorldAction.ToggleDoor and <= WorldAction.PushBox) &&
         (Action is WorldAction.TakeBox or WorldAction.DropBox or WorldAction.BuyRobot or WorldAction.CarryRobot or WorldAction.PlaceRobot or
-              WorldAction.TakeKey or WorldAction.TakeLooseRoot or WorldAction.TakeMandragora
+              WorldAction.TakeKey or WorldAction.TakeLooseRoot or WorldAction.TakeMandragora or WorldAction.PetRobot or WorldAction.InstallPropeller or WorldAction.PushBox
              ? Target > 0 : Target is >= 0 and < SharedWorldPacket.MaxTargets) &&
-        (Action is WorldAction.UseTool or WorldAction.PlaceRobot ? Point.IsValid : Point == default));
+        (Action is WorldAction.UseTool or WorldAction.PlaceRobot or WorldAction.PushBox ? Point.IsValid : Point == default));
 }
 
 internal readonly record struct WorldReceipt(int Sequence, bool Accepted, int Quantity = 0);
@@ -35,9 +36,9 @@ internal sealed record WorldQuery(Guid Catalog, RootPageId[] Pages);
 internal readonly record struct SpecialProgress(ulong Stones, ulong TeleportPurchases, ulong GreatGates, ulong Zones,
     ulong FieldKeys = 0, ulong AvailableFieldKeys = 0, ulong ChainStones = 0);
 internal readonly record struct TeleportOffering(byte Target, int Count);
-internal enum FarmActorKind : byte { Box = 1, Robot, Key, Beacon, Mandragora, Grenade, Boomerang, Plane }
+internal enum FarmActorKind : byte { Box = 1, Robot, Key, Beacon, Mandragora, Grenade, Boomerang, Plane, ExplosiveCarrot }
 [Flags]
-internal enum FarmActorState : byte { Carried = 1, Purchased = 2, Sleeping = 4, Dead = 8, HasPropeller = 16, Flying = 32 }
+internal enum FarmActorState : byte { Carried = 1, Purchased = 2, Sleeping = 4, Dead = 8, HasPropeller = 16, Flying = 32, Armed = 64 }
 internal readonly record struct FarmActor(int Id, FarmActorKind Kind, byte Type, FarmActorState State, int Owner, int Quantity,
     BedPosition Position, Quaternion Rotation)
 {
@@ -50,6 +51,7 @@ internal readonly record struct FarmActor(int Id, FarmActorKind Kind, byte Type,
                 Type == 0 && State == 0 && Owner == 0 && Quantity == 0,
             FarmActorKind.Grenade => Type <= 1 && State == 0 && Owner == 0 && Quantity == 0,
             FarmActorKind.Mandragora => Type == 0 && (State & ~(FarmActorState.Sleeping | FarmActorState.Dead)) == 0 && Owner == 0 && Quantity == 0,
+            FarmActorKind.ExplosiveCarrot => Type == 0 && (State & ~(FarmActorState.Sleeping | FarmActorState.Dead | FarmActorState.Armed)) == 0 && Owner == 0,
             _ => false
         };
 }
@@ -83,12 +85,25 @@ internal readonly record struct RootPickup(LooseRoot Root, BedPosition Destinati
     public bool IsValid => Root.IsValid && Destination.IsValid && Duration is >= 0.2f and <= 1.5f;
 }
 
-internal enum FeedbackKind : byte { Action = 1, Coins, Explosion }
+internal enum FeedbackKind : byte { Action = 1, Coins, Explosion, Sale }
 internal readonly record struct FarmFeedback(int Id, int Player, int Scene, FeedbackKind Kind, BedPosition Position)
 {
-    public bool IsValid => Id > 0 && Player >= 0 && Scene >= 0 && Kind is FeedbackKind.Action or FeedbackKind.Coins or FeedbackKind.Explosion && Position.IsValid;
+    public bool IsValid => Id > 0 && Player >= 0 && Scene >= 0 && Kind is FeedbackKind.Action or FeedbackKind.Coins or FeedbackKind.Explosion or FeedbackKind.Sale && Position.IsValid;
 }
 internal sealed record LooseRootDelta(bool FullReset, LooseRoot[] Upserts, int[] Removals, int Revision = 0, int BaseRevision = 0);
+internal readonly record struct RobotLook(int Id, byte Expression, byte Flags, byte FakeBoxCount, int CollectedCarrots, float DigSpeed, float LoadingSpeed);
+internal readonly record struct TimedBonusInfo(byte Type, float Value, float Remaining);
+internal readonly record struct SocialPlayerMeta(int Id, ushort PingMs, string Name, byte Skin = 0);
+internal readonly record struct SocialChatMessage(int Sequence, int SenderId, string Text);
+internal readonly record struct SocialMarker(int Id, int SenderId, byte Kind, BedPosition Position);
+internal sealed record SocialGuestPacket(byte PreferredColor, ushort ReportedPingMs, long PingStamp, string DisplayName,
+    int ChatSeq, string ChatText, int MarkerSeq, byte MarkerKind, BedPosition MarkerPos, byte PreferredSkin = 0);
+internal sealed record SocialHostPacket(long EchoPingStamp, SocialPlayerMeta[] Players,
+    SocialChatMessage[] Chats, SocialMarker[] Markers);
+internal sealed record WorldExtrasSnapshot(ulong Doors, ulong DoorHinges, ulong ElevatorHatches, byte[] ElevatorTargets,
+    ulong Safes, ulong ShatteredTargets, ulong CoinPiles, int ReplantGeneration, RobotLook[] RobotLooks,
+    ulong Fountains = 0, ulong Cats = 0, ulong Chests = 0, ulong Collectables = 0, ulong PullableProps = 0,
+    ulong PropellerBoxes = 0, ulong EnergyBalls = 0, string SafeCode = "", TimedBonusInfo[]? Bonuses = null);
 
 internal static class SharedWorldPacket
 {
@@ -107,6 +122,13 @@ internal static class SharedWorldPacket
     public const int MaxTutorialSize = sizeof(ushort) + MaxTutorialBytes;
     public const int MaxLooseDeltaSize = 1 + 2 * sizeof(int) + 2 * sizeof(ushort) + MaxLooseDeltaUpserts * LooseRootSize + MaxLooseDeltaRemovals * sizeof(int);
     public const int LooseAckSize = sizeof(int);
+    public const int MaxElevators = 32;
+    public const int MaxRobotLooks = 32;
+    private const int RobotLookSize = 2 * sizeof(int) + 3 + 2 * sizeof(float);
+    public const int MaxBonuses = 16;
+    public const int MaxWorldExtrasSize = 1 + 13 * sizeof(ulong) + sizeof(int) + 6 + 64 + MaxElevators + MaxRobotLooks * RobotLookSize + MaxBonuses * 9;
+    public const int MaxSocialHostSize = 8 + 1 + 16 * 40 + 1 + 12 * 140 + 1 + 32 * 21;
+    public const int MaxSocialGuestSize = 256;
     private const int LegacySize = sizeof(ushort);
     private const int OrderSize = 3 * sizeof(int) + 1 + PresencePacket.PositionSize;
     private const int ReceiptSize = 2 * sizeof(int) + 1;
@@ -433,6 +455,326 @@ internal static class SharedWorldPacket
                 return false;
             health[index] = root;
         }
+        return true;
+    }
+
+    public static byte[] WriteSocialGuest(byte[] inner, SocialGuestPacket social)
+    {
+        Span<byte> nameBuf = stackalloc byte[32];
+        var nameLen = WriteUtf8Clamped(social.DisplayName, nameBuf);
+        Span<byte> chatBuf = stackalloc byte[128];
+        var chatLen = WriteUtf8Clamped(social.ChatText, chatBuf);
+        var header = 1 + 2 + 8 + 1 + nameLen + 4 + 1 + chatLen + 4 + 1 + PresencePacket.PositionSize;
+        var packet = new byte[header + inner.Length];
+        var o = 0;
+        packet[o++] = (byte)((social.PreferredColor & 0x1F) | ((social.PreferredSkin & 7) << 5));
+        BinaryPrimitives.WriteUInt16LittleEndian(packet.AsSpan(o), social.ReportedPingMs); o += 2;
+        BinaryPrimitives.WriteInt64LittleEndian(packet.AsSpan(o), social.PingStamp); o += 8;
+        packet[o++] = (byte)nameLen;
+        nameBuf[..nameLen].CopyTo(packet.AsSpan(o)); o += nameLen;
+        BinaryPrimitives.WriteInt32LittleEndian(packet.AsSpan(o), social.ChatSeq); o += 4;
+        packet[o++] = (byte)chatLen;
+        chatBuf[..chatLen].CopyTo(packet.AsSpan(o)); o += chatLen;
+        BinaryPrimitives.WriteInt32LittleEndian(packet.AsSpan(o), social.MarkerSeq); o += 4;
+        packet[o++] = social.MarkerKind;
+        PresencePacket.WritePosition(packet.AsSpan(o), social.MarkerPos); o += PresencePacket.PositionSize;
+        inner.CopyTo(packet, o);
+        return packet;
+    }
+
+    public static bool ReadSocialGuest(ref ReadOnlySpan<byte> packet, out SocialGuestPacket? social)
+    {
+        social = null;
+        if (packet.Length < 12) return false;
+        var packedColorSkin = packet[0];
+        var color = (byte)(packedColorSkin & 0x1F);
+        var skin = (byte)((packedColorSkin >> 5) & 7);
+        var reportedPing = BinaryPrimitives.ReadUInt16LittleEndian(packet[1..]);
+        var stamp = BinaryPrimitives.ReadInt64LittleEndian(packet[3..]);
+        var nameLen = (int)packet[11];
+        if (nameLen > 32 || packet.Length < 12 + nameLen + 5) return false;
+        var name = nameLen == 0 ? "" : Encoding.UTF8.GetString(packet.Slice(12, nameLen));
+        var o = 12 + nameLen;
+        var chatSeq = BinaryPrimitives.ReadInt32LittleEndian(packet[o..]); o += 4;
+        var chatLen = (int)packet[o++];
+        if (chatLen > 128 || packet.Length < o + chatLen + 5 + PresencePacket.PositionSize) return false;
+        var chat = chatLen == 0 ? "" : Encoding.UTF8.GetString(packet.Slice(o, chatLen));
+        o += chatLen;
+        var mSeq = BinaryPrimitives.ReadInt32LittleEndian(packet[o..]); o += 4;
+        var mKind = packet[o++];
+        var mPos = PresencePacket.ReadPosition(packet[o..]); o += PresencePacket.PositionSize;
+        packet = packet[o..];
+        social = new SocialGuestPacket(color, reportedPing, stamp, name, chatSeq, chat, mSeq, mKind, mPos, skin);
+        return true;
+    }
+
+    public static byte[] WriteSocialHost(byte[] inner, SocialHostPacket social)
+    {
+        var pCount = Math.Min(social.Players.Length, 16);
+        var cCount = Math.Min(social.Chats.Length, 12);
+        var mCount = Math.Min(social.Markers.Length, 32);
+        var headerSize = 8 + 1 + 1 + 1 + mCount * 21;
+        for (var i = 0; i < pCount; i++)
+            headerSize += 7 + MeasureUtf8Clamped(social.Players[i].Name, 32);
+        for (var i = 0; i < cCount; i++)
+            headerSize += 9 + MeasureUtf8Clamped(social.Chats[i].Text, 128);
+        var packet = new byte[headerSize + inner.Length];
+        var o = 0;
+        BinaryPrimitives.WriteInt64LittleEndian(packet.AsSpan(o), social.EchoPingStamp); o += 8;
+        packet[o++] = (byte)pCount;
+        for (var i = 0; i < pCount; i++)
+        {
+            var pm = social.Players[i];
+            BinaryPrimitives.WriteInt32LittleEndian(packet.AsSpan(o), pm.Id); o += 4;
+            var packedPingSkin = (ushort)((Math.Min(pm.PingMs, (ushort)8191) & 0x1FFF) | ((pm.Skin & 7) << 13));
+            BinaryPrimitives.WriteUInt16LittleEndian(packet.AsSpan(o), packedPingSkin); o += 2;
+            var nl = WriteUtf8Clamped(pm.Name, packet.AsSpan(o + 1, Math.Min(32, packet.Length - o - 1)));
+            packet[o++] = (byte)nl;
+            o += nl;
+        }
+        packet[o++] = (byte)cCount;
+        for (var i = 0; i < cCount; i++)
+        {
+            var ch = social.Chats[i];
+            BinaryPrimitives.WriteInt32LittleEndian(packet.AsSpan(o), ch.Sequence); o += 4;
+            BinaryPrimitives.WriteInt32LittleEndian(packet.AsSpan(o), ch.SenderId); o += 4;
+            var tl = WriteUtf8Clamped(ch.Text, packet.AsSpan(o + 1, Math.Min(128, packet.Length - o - 1)));
+            packet[o++] = (byte)tl;
+            o += tl;
+        }
+        packet[o++] = (byte)mCount;
+        for (var i = 0; i < mCount; i++)
+        {
+            var mk = social.Markers[i];
+            BinaryPrimitives.WriteInt32LittleEndian(packet.AsSpan(o), mk.Id); o += 4;
+            BinaryPrimitives.WriteInt32LittleEndian(packet.AsSpan(o), mk.SenderId); o += 4;
+            packet[o++] = mk.Kind;
+            PresencePacket.WritePosition(packet.AsSpan(o), mk.Position); o += PresencePacket.PositionSize;
+        }
+        inner.CopyTo(packet, o);
+        return packet;
+    }
+
+    private static int MeasureUtf8Clamped(string? text, int maxBytes)
+    {
+        if (string.IsNullOrEmpty(text)) return 0;
+        var total = 0;
+        for (var i = 0; i < text.Length; i++)
+        {
+            var c = text[i];
+            var b = c < 0x80 ? 1 : c < 0x800 ? 2 : 3;
+            if (total + b > maxBytes) break;
+            total += b;
+        }
+        return total;
+    }
+
+    private static int WriteUtf8Clamped(string? text, Span<byte> dest)
+    {
+        if (string.IsNullOrEmpty(text) || dest.IsEmpty) return 0;
+        var len = text.Length;
+        var maxBytes = dest.Length;
+        var total = 0;
+        var chars = 0;
+        for (var i = 0; i < len; i++)
+        {
+            var c = text[i];
+            var b = c < 0x80 ? 1 : c < 0x800 ? 2 : 3;
+            if (total + b > maxBytes) break;
+            total += b;
+            chars = i + 1;
+        }
+        return chars == 0 ? 0 : Encoding.UTF8.GetBytes(text.AsSpan(0, chars), dest);
+    }
+
+    public static bool ReadSocialHost(ref ReadOnlySpan<byte> packet, out SocialHostPacket? social)
+    {
+        social = null;
+        if (packet.Length < 11) return false;
+        var o = 0;
+        var echo = BinaryPrimitives.ReadInt64LittleEndian(packet[o..]); o += 8;
+        var pCount = (int)packet[o++];
+        if (pCount > 16) return false;
+        var pList = new SocialPlayerMeta[pCount];
+        for (var i = 0; i < pCount; i++)
+        {
+            if (packet.Length < o + 7) return false;
+            var id = BinaryPrimitives.ReadInt32LittleEndian(packet[o..]); o += 4;
+            var packedPingSkin = BinaryPrimitives.ReadUInt16LittleEndian(packet[o..]); o += 2;
+            var ping = (ushort)(packedPingSkin & 0x1FFF);
+            var skin = (byte)((packedPingSkin >> 13) & 7);
+            var nl = (int)packet[o++];
+            if (nl > 32 || packet.Length < o + nl) return false;
+            var nm = nl == 0 ? "" : Encoding.UTF8.GetString(packet.Slice(o, nl)); o += nl;
+            pList[i] = new SocialPlayerMeta(id, ping, nm, skin);
+        }
+        if (packet.Length < o + 1) return false;
+        var cCount = (int)packet[o++];
+        if (cCount > 12) return false;
+        var cList = new SocialChatMessage[cCount];
+        for (var i = 0; i < cCount; i++)
+        {
+            if (packet.Length < o + 9) return false;
+            var seq = BinaryPrimitives.ReadInt32LittleEndian(packet[o..]); o += 4;
+            var sid = BinaryPrimitives.ReadInt32LittleEndian(packet[o..]); o += 4;
+            var tl = (int)packet[o++];
+            if (tl > 128 || packet.Length < o + tl) return false;
+            var txt = tl == 0 ? "" : Encoding.UTF8.GetString(packet.Slice(o, tl)); o += tl;
+            cList[i] = new SocialChatMessage(seq, sid, txt);
+        }
+        if (packet.Length < o + 1) return false;
+        var mCount = (int)packet[o++];
+        if (mCount > 32 || packet.Length < o + mCount * 21) return false;
+        var mList = new SocialMarker[mCount];
+        for (var i = 0; i < mCount; i++)
+        {
+            var mid = BinaryPrimitives.ReadInt32LittleEndian(packet[o..]); o += 4;
+            var sid = BinaryPrimitives.ReadInt32LittleEndian(packet[o..]); o += 4;
+            var kind = packet[o++];
+            var pos = PresencePacket.ReadPosition(packet[o..]); o += PresencePacket.PositionSize;
+            mList[i] = new SocialMarker(mid, sid, kind, pos);
+        }
+        packet = packet[o..];
+        social = new SocialHostPacket(echo, pList, cList, mList);
+        return true;
+    }
+
+    public static byte[] WriteWorldExtras(byte[] inner, WorldExtrasSnapshot? extras, bool extended = false)
+    {
+        if (extras == null)
+        {
+            var empty = new byte[1 + inner.Length];
+            empty[0] = 0;
+            inner.CopyTo(empty, 1);
+            return empty;
+        }
+        var elevCount = Math.Min(extras.ElevatorTargets.Length, MaxElevators);
+        var lookCount = Math.Min(extras.RobotLooks.Length, MaxRobotLooks);
+        var codeBytes = extended ? Encoding.UTF8.GetBytes(extras.SafeCode ?? "") : Array.Empty<byte>();
+        if (codeBytes.Length > 64) codeBytes = codeBytes[..64];
+        var bonuses = extended && extras.Bonuses != null ? extras.Bonuses : Array.Empty<TimedBonusInfo>();
+        var bonusCount = Math.Min(bonuses.Length, MaxBonuses);
+        var extSize = extended ? 7 * sizeof(ulong) + 1 + codeBytes.Length + 1 + bonusCount * 9 : 0;
+        var headerSize = 1 + 6 * sizeof(ulong) + sizeof(int) + 2 + elevCount + lookCount * RobotLookSize + extSize;
+        var packet = new byte[headerSize + inner.Length];
+        packet[0] = (byte)(extended ? 2 : 1);
+        var data = packet.AsSpan(1);
+        BinaryPrimitives.WriteUInt64LittleEndian(data, extras.Doors); data = data[8..];
+        BinaryPrimitives.WriteUInt64LittleEndian(data, extras.DoorHinges); data = data[8..];
+        BinaryPrimitives.WriteUInt64LittleEndian(data, extras.ElevatorHatches); data = data[8..];
+        BinaryPrimitives.WriteUInt64LittleEndian(data, extras.Safes); data = data[8..];
+        BinaryPrimitives.WriteUInt64LittleEndian(data, extras.ShatteredTargets); data = data[8..];
+        BinaryPrimitives.WriteUInt64LittleEndian(data, extras.CoinPiles); data = data[8..];
+        BinaryPrimitives.WriteInt32LittleEndian(data, extras.ReplantGeneration); data = data[4..];
+        data[0] = (byte)elevCount;
+        data[1] = (byte)lookCount;
+        data = data[2..];
+        for (var i = 0; i < elevCount; i++)
+            data[i] = extras.ElevatorTargets[i];
+        data = data[elevCount..];
+        for (var i = 0; i < lookCount; i++, data = data[RobotLookSize..])
+        {
+            var look = extras.RobotLooks[i];
+            BinaryPrimitives.WriteInt32LittleEndian(data, look.Id);
+            data[4] = look.Expression;
+            data[5] = look.Flags;
+            data[6] = look.FakeBoxCount;
+            BinaryPrimitives.WriteInt32LittleEndian(data[7..], look.CollectedCarrots);
+            BinaryPrimitives.WriteSingleLittleEndian(data[11..], look.DigSpeed);
+            BinaryPrimitives.WriteSingleLittleEndian(data[15..], look.LoadingSpeed);
+        }
+        if (extended)
+        {
+            BinaryPrimitives.WriteUInt64LittleEndian(data, extras.Fountains); data = data[8..];
+            BinaryPrimitives.WriteUInt64LittleEndian(data, extras.Cats); data = data[8..];
+            BinaryPrimitives.WriteUInt64LittleEndian(data, extras.Chests); data = data[8..];
+            BinaryPrimitives.WriteUInt64LittleEndian(data, extras.Collectables); data = data[8..];
+            BinaryPrimitives.WriteUInt64LittleEndian(data, extras.PullableProps); data = data[8..];
+            BinaryPrimitives.WriteUInt64LittleEndian(data, extras.PropellerBoxes); data = data[8..];
+            BinaryPrimitives.WriteUInt64LittleEndian(data, extras.EnergyBalls); data = data[8..];
+            data[0] = (byte)codeBytes.Length; data = data[1..];
+            codeBytes.CopyTo(data); data = data[codeBytes.Length..];
+            data[0] = (byte)bonusCount; data = data[1..];
+            for (var i = 0; i < bonusCount; i++, data = data[9..])
+            {
+                data[0] = bonuses[i].Type;
+                BinaryPrimitives.WriteSingleLittleEndian(data[1..], bonuses[i].Value);
+                BinaryPrimitives.WriteSingleLittleEndian(data[5..], bonuses[i].Remaining);
+            }
+        }
+        inner.CopyTo(packet, headerSize);
+        return packet;
+    }
+
+    public static bool ReadWorldExtras(ref ReadOnlySpan<byte> packet, out WorldExtrasSnapshot? extras)
+    {
+        extras = null;
+        if (packet.IsEmpty)
+            return false;
+        var present = packet[0];
+        if (present == 0)
+        {
+            packet = packet[1..];
+            return true;
+        }
+        const int fixedSize = 1 + 6 * sizeof(ulong) + sizeof(int) + 2;
+        if ((present != 1 && present != 2) || packet.Length < fixedSize)
+            return false;
+        var extended = present == 2;
+        var data = packet[1..];
+        var doors = BinaryPrimitives.ReadUInt64LittleEndian(data); data = data[8..];
+        var doorHinges = BinaryPrimitives.ReadUInt64LittleEndian(data); data = data[8..];
+        var elevatorHatches = BinaryPrimitives.ReadUInt64LittleEndian(data); data = data[8..];
+        var safes = BinaryPrimitives.ReadUInt64LittleEndian(data); data = data[8..];
+        var shatteredTargets = BinaryPrimitives.ReadUInt64LittleEndian(data); data = data[8..];
+        var coinPiles = BinaryPrimitives.ReadUInt64LittleEndian(data); data = data[8..];
+        var replantGen = BinaryPrimitives.ReadInt32LittleEndian(data); data = data[4..];
+        var elevCount = (int)data[0];
+        var lookCount = (int)data[1];
+        data = data[2..];
+        var varSize = elevCount + lookCount * RobotLookSize;
+        if (elevCount > MaxElevators || lookCount > MaxRobotLooks || data.Length < varSize)
+            return false;
+        var elevTargets = elevCount == 0 ? Array.Empty<byte>() : data[..elevCount].ToArray();
+        data = data[elevCount..];
+        var looks = lookCount == 0 ? Array.Empty<RobotLook>() : new RobotLook[lookCount];
+        for (var i = 0; i < lookCount; i++, data = data[RobotLookSize..])
+        {
+            looks[i] = new RobotLook(
+                BinaryPrimitives.ReadInt32LittleEndian(data),
+                data[4], data[5], data[6],
+                BinaryPrimitives.ReadInt32LittleEndian(data[7..]),
+                BinaryPrimitives.ReadSingleLittleEndian(data[11..]),
+                BinaryPrimitives.ReadSingleLittleEndian(data[15..]));
+        }
+        var consumed = fixedSize + varSize;
+        ulong fountains = 0, cats = 0, chests = 0, collectables = 0, props = 0, propBoxes = 0, energyBalls = 0;
+        var safeCode = "";
+        TimedBonusInfo[]? bonuses = null;
+        if (extended)
+        {
+            if (packet.Length < consumed + 7 * 8 + 2) return false;
+            var ext = packet[consumed..];
+            fountains = BinaryPrimitives.ReadUInt64LittleEndian(ext); ext = ext[8..];
+            cats = BinaryPrimitives.ReadUInt64LittleEndian(ext); ext = ext[8..];
+            chests = BinaryPrimitives.ReadUInt64LittleEndian(ext); ext = ext[8..];
+            collectables = BinaryPrimitives.ReadUInt64LittleEndian(ext); ext = ext[8..];
+            props = BinaryPrimitives.ReadUInt64LittleEndian(ext); ext = ext[8..];
+            propBoxes = BinaryPrimitives.ReadUInt64LittleEndian(ext); ext = ext[8..];
+            energyBalls = BinaryPrimitives.ReadUInt64LittleEndian(ext); ext = ext[8..];
+            var clen = (int)ext[0]; ext = ext[1..];
+            if (clen > 64 || ext.Length < clen + 1) return false;
+            safeCode = clen == 0 ? "" : Encoding.UTF8.GetString(ext[..clen]); ext = ext[clen..];
+            var bcnt = (int)ext[0]; ext = ext[1..];
+            if (bcnt > MaxBonuses || ext.Length < bcnt * 9) return false;
+            bonuses = bcnt == 0 ? Array.Empty<TimedBonusInfo>() : new TimedBonusInfo[bcnt];
+            for (var i = 0; i < bcnt; i++, ext = ext[9..])
+                bonuses[i] = new TimedBonusInfo(ext[0], BinaryPrimitives.ReadSingleLittleEndian(ext[1..]), BinaryPrimitives.ReadSingleLittleEndian(ext[5..]));
+            consumed += 7 * 8 + 1 + clen + 1 + bcnt * 9;
+        }
+        packet = packet[consumed..];
+        extras = new WorldExtrasSnapshot(doors, doorHinges, elevatorHatches, elevTargets, safes, shatteredTargets, coinPiles, replantGen, looks,
+            fountains, cats, chests, collectables, props, propBoxes, energyBalls, safeCode, bonuses);
         return true;
     }
 
