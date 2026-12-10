@@ -3,9 +3,9 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Quadrillion Carrots Coop Mod — Online Multiplayer (LAN, Internet, No Steam / Offline)</title>
-  <meta name="description" content="Unofficial fan-made online co-op multiplayer mod for Quadrillion Carrots (Build 27146853). Up to 16 players over LAN or Internet. Works without Steam — supports offline LAN-only play and pirated/non-Steam copies. Кооперативный онлайн-мод без Steam, работает по локальной сети и на пиратке.">
-  <meta name="keywords" content="Quadrillion Carrots coop, Quadrillion Carrots multiplayer mod, Quadrillion Carrots online mod, Quadrillion Carrots LAN, Quadrillion Carrots no steam, Quadrillion Carrots пиратка по сети, Quadrillion Carrots кооператив мод, Build 27146853, BepInEx">
+  <title>Quadrillion Carrots Coop Mod — Online Multiplayer (Steam P2P, LAN, Internet, No Steam)</title>
+  <meta name="description" content="Unofficial fan-made online co-op multiplayer mod for Quadrillion Carrots (Build 27146853). Up to 16 players via Steam P2P (Spacewar 480) or direct TLS/TCP over LAN &amp; Internet without Steam. 6 skins, chat, map markers, full world &amp; robot sync.">
+  <meta name="keywords" content="Quadrillion Carrots coop, Quadrillion Carrots multiplayer mod, Quadrillion Carrots online mod, Quadrillion Carrots LAN, Quadrillion Carrots no steam, Quadrillion Carrots spacewar, Quadrillion Carrots пиратка по сети, Quadrillion Carrots кооператив мод, Build 27146853, BepInEx">
   <meta name="robots" content="index, follow">
   <meta name="google-site-verification" content="wj9r5baeXC474hZcpoYUbAnXfiVnpD-fLmxs3QeoR4c" />
   <meta name="yandex-verification" content="5abacdec99465919" />
@@ -15,12 +15,12 @@
   <!-- Open Graph / Social -->
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://quadcarrots.coop.vitdv.ru/">
-  <meta property="og:title" content="Quadrillion Carrots Coop — 1–16 Player Online Mod (No Steam Required)">
-  <meta property="og:description" content="Fan-made co-op mod for Quadrillion Carrots (Build 27146853). Synced team farm for up to 16 players. Works outside Steam: offline LAN, direct Internet, and non-Steam/pirated builds supported.">
+  <meta property="og:title" content="Quadrillion Carrots Coop v1.0.15 — 1–16 Player Online Mod">
+  <meta property="og:description" content="Fan-made co-op mod for Quadrillion Carrots (Build 27146853). 1–16 players via Steam P2P (Spacewar 480) or direct TLS/TCP (LAN, Internet, offline, non-Steam). 6 characters, chat, map markers, full world &amp; robot sync.">
   <meta property="og:image" content="https://quadcarrots.coop.vitdv.ru/screenshots/FriendWorking.png">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Quadrillion Carrots Coop — Online Multiplayer Mod">
-  <meta name="twitter:description" content="1–16 player co-op mod for Quadrillion Carrots (Build 27146853). No Steam required — works offline over LAN, via Internet, and on pirated copies.">
+  <meta name="twitter:title" content="Quadrillion Carrots Coop v1.0.15 — Online Multiplayer Mod">
+  <meta name="twitter:description" content="1–16 player co-op mod for Quadrillion Carrots (Build 27146853). Steam P2P (Spacewar 480) + No-Steam LAN/Internet, 6 skins, chat, map &amp; full sync.">
   <meta name="twitter:image" content="https://quadcarrots.coop.vitdv.ru/screenshots/FriendWorking.png">
 
   <!-- Structured Data for Search Engines -->
@@ -36,7 +36,7 @@
     "downloadUrl": "https://github.com/xDVitxD/Quadrillion-Carrots-Coop/releases",
     "codeRepository": "https://github.com/xDVitxD/Quadrillion-Carrots-Coop",
     "license": "https://opensource.org/licenses/MIT",
-    "description": "Unofficial fan-made online co-op multiplayer mod for Quadrillion Carrots (Build 27146853) supporting 1 to 16 players over direct TLS/TCP without Steam, including offline LAN-only play and non-Steam/pirated copies.",
+    "description": "Unofficial fan-made online co-op multiplayer mod for Quadrillion Carrots (Build 27146853) supporting 1 to 16 players over Steam P2P (Spacewar 480) or direct TLS/TCP without Steam, including offline LAN-only play, 6 character skins, text/quick chat, map markers, anti-pause, and full world synchronization.",
     "offers": {
       "@type": "Offer",
       "price": "0",
@@ -414,7 +414,7 @@
         <span>Quadrillion Carrots Coop</span>
       </div>
       <nav class="nav-links">
-        <a href="#no-steam"><span data-lang="en">No Steam / LAN</span><span data-lang="ru">Без Steam / LAN</span></a>
+        <a href="#no-steam"><span data-lang="en">Connection Modes</span><span data-lang="ru">Режимы сети</span></a>
         <a href="#screenshots"><span data-lang="en">Screenshots</span><span data-lang="ru">Скриншоты</span></a>
         <a href="#features"><span data-lang="en">Features</span><span data-lang="ru">Возможности</span></a>
         <a href="#install"><span data-lang="en">Install</span><span data-lang="ru">Установка</span></a>
@@ -430,11 +430,11 @@
   <main class="container">
     <section class="hero">
       <div class="badges">
-        <span class="badge accent">v1.0.15</span>
+        <span class="badge accent">v1.0.15 · QCC 18</span>
         <span class="badge cyan">Game Build 27146853</span>
         <span class="badge">Unity 6000.6.7f1 · Windows x64</span>
         <span class="badge green">1–16 Players</span>
-        <span class="badge green">No Steam Required · LAN &amp; Pirated OK</span>
+        <span class="badge green">Steam P2P (480) + No-Steam LAN/Internet</span>
         <span class="badge">Fan-Made · MIT</span>
       </div>
 
@@ -444,12 +444,12 @@
       </h1>
 
       <p class="subtitle">
-        <span data-lang="en">Full 1–16 player multiplayer for <strong>Quadrillion Carrots</strong> over direct TLS/TCP. Play together over LAN or Internet — completely independent of Steam, including offline networks and non-Steam/pirated builds.</span>
-        <span data-lang="ru">Полноценный кооператив от 1 до 16 игроков для <strong>Quadrillion Carrots</strong> по прямому TLS/TCP. Играйте вместе по локальной сети или через интернет — полностью без Steam, включая оффлайн-сети и пиратские версии игры.</span>
+        <span data-lang="en">Full 1–16 player multiplayer for <strong>Quadrillion Carrots</strong> with encrypted TLS/TCP networking. Play via <strong>Steam P2P (Spacewar AppID 480)</strong> with Rich Presence invites, or completely outside Steam over offline LAN, Internet UPnP, or VPN.</span>
+        <span data-lang="ru">Полноценный кооператив от 1 до 16 игроков для <strong>Quadrillion Carrots</strong> поверх шифрованного TLS/TCP. Играйте через <strong>Steam P2P (Spacewar AppID 480)</strong> с приглашениями Rich Presence или полностью без Steam — по локальной сети, через UPnP или VPN.</span>
       </p>
 
       <div class="cta-row">
-        <a class="btn btn-primary" href="https://github.com/xDVitxD/Quadrillion-Carrots-Coop/releases" target="_blank" rel="noopener">
+        <a class="btn btn-primary" href="https://github.com/xDVitxD/Quadrillion-Carrots-Coop/releases/latest" target="_blank" rel="noopener">
           <span data-lang="en">Download v1.0.15 (GitHub Releases)</span>
           <span data-lang="ru">Скачать v1.0.15 (GitHub Releases)</span>
         </a>
@@ -472,37 +472,37 @@
     <section id="no-steam">
       <div class="highlight-box">
         <h2>
-          <span data-lang="en">Works Completely Outside Steam — Offline, LAN-Only &amp; Non-Steam / Pirated Copies</span>
-          <span data-lang="ru">Работает вне Steam — оффлайн, локальная сеть (LAN) и пиратские сборки</span>
+          <span data-lang="en">Flexible Networking — Steam P2P (Spacewar 480) OR Completely Outside Steam</span>
+          <span data-lang="ru">Гибкая сеть — Steam P2P (Spacewar 480) ИЛИ полностью без Steam</span>
         </h2>
         <p style="margin:0;color:var(--text);">
-          <span data-lang="en">The mod does <strong>not</strong> use Steamworks, Steam lobbies, or any external master server. All networking runs over a built-in encrypted peer-to-host TLS/TCP connection (default port <code>TCP 27021</code>).</span>
-          <span data-lang="ru">Мод <strong>не использует</strong> Steamworks, лобби Steam или сторонние мастер-серверы. Вся сеть работает напрямую «игрок → хост» по шифрованному TLS/TCP (порт по умолчанию <code>TCP 27021</code>).</span>
+          <span data-lang="en">All traffic is end-to-end encrypted with TLS/TCP (default port <code>TCP 27021</code>). Choose between zero-setup Steam Relay tunneling or completely independent direct LAN/Internet connections.</span>
+          <span data-lang="ru">Весь сетевой трафик защищён сквозным шифрованием TLS/TCP (порт по умолчанию <code>TCP 27021</code>). Выбирайте между запуском через Steam Relay без настройки портов или полностью автономным подключением по LAN/интернету.</span>
         </p>
         <div class="highlight-grid">
           <div class="mini-card">
-            <strong data-lang="en">No Steam Needed</strong>
-            <strong data-lang="ru">Без Steam</strong>
-            <span data-lang="en">Launch directly via <code>Launch-Coop.bat</code> without Steam running or installed.</span>
-            <span data-lang="ru">Запускается напрямую через <code>Launch-Coop.bat</code> — Steam не требуется и может быть полностью выключен.</span>
+            <strong data-lang="en">Steam P2P (Spacewar 480)</strong>
+            <strong data-lang="ru">Steam P2P (Spacewar 480)</strong>
+            <span data-lang="en">Unified <code>Play-Steam.bat</code> for host &amp; friends: no VPN or port forwarding, <strong>F7</strong> one-click friend join, and live Steam Rich Presence invites.</span>
+            <span data-lang="ru">Единый <code>Play-Steam.bat</code> для хоста и друзей: без VPN и проброса портов, вход к другу по <strong>F7</strong> и живые приглашения через Steam Rich Presence.</span>
           </div>
           <div class="mini-card">
             <strong data-lang="en">Offline &amp; LAN-Only Play</strong>
             <strong data-lang="ru">Оффлайн и только по LAN</strong>
-            <span data-lang="en">Play with no Internet access at all over a local router, switch, or hotspot (<code>Host-LAN.bat</code> / <code>Guest-LAN.bat</code>).</span>
-            <span data-lang="ru">Можно играть вообще без интернета — по домашнему роутеру, кабелю или точке доступа (<code>Host-LAN.bat</code> / <code>Guest-LAN.bat</code>).</span>
+            <span data-lang="en">Play without Steam or Internet over a local router, switch, or hotspot (<code>Host-LAN.bat</code> / <code>Guest-LAN.bat</code>).</span>
+            <span data-lang="ru">Можно играть без Steam и интернета — по домашнему роутеру, кабелю или точке доступа (<code>Host-LAN.bat</code> / <code>Guest-LAN.bat</code>).</span>
           </div>
           <div class="mini-card">
             <strong data-lang="en">Pirated / DRM-Free Builds</strong>
-            <strong data-lang="ru">Поддержка пираток</strong>
-            <span data-lang="en">Works with Steam, DRM-free, and pirated copies alike — even mixed together — as long as everyone has <strong>Build 27146853</strong>.</span>
-            <span data-lang="ru">Поддерживаются лицензия, DRM-free и пиратские версии (в том числе вместе в одной комнате) — главное, чтобы у всех была сборка <strong>Build 27146853</strong>.</span>
+            <strong data-lang="ru">Поддержка любых сборок</strong>
+            <span data-lang="en">Works with Steam, DRM-free, and non-Steam copies alike — even mixed together — as long as everyone has <strong>Build 27146853</strong>.</span>
+            <span data-lang="ru">Поддерживаются лицензия, DRM-free и пиратские версии (в том числе в одной комнате) — главное, чтобы у всех была сборка <strong>Build 27146853</strong>.</span>
           </div>
           <div class="mini-card">
-            <strong data-lang="en">Internet + UPnP &amp; VPN</strong>
+            <strong data-lang="en">Direct Internet, UPnP &amp; VPN</strong>
             <strong data-lang="ru">Интернет, UPnP и VPN</strong>
-            <span data-lang="en">Play online via <code>Host-Internet.bat</code> (auto UPnP port forwarding) or any shared VPN (Radmin VPN, ZeroTier, Tailscale).</span>
-            <span data-lang="ru">Для игры через интернет есть <code>Host-Internet.bat</code> (автопроброс порта через UPnP) или любая VPN (Radmin VPN, ZeroTier, Tailscale).</span>
+            <span data-lang="en">Host directly via <code>Host-Internet.bat</code> (auto UPnP/NAT-PMP port mapping) or any VPN (Radmin VPN, ZeroTier, Tailscale).</span>
+            <span data-lang="ru">Прямой хост через <code>Host-Internet.bat</code> (автопроброс порта UPnP/NAT-PMP) или любую VPN (Radmin VPN, ZeroTier, Tailscale).</span>
           </div>
         </div>
       </div>
@@ -547,28 +547,28 @@
       </h2>
       <div class="features-grid">
         <div class="card">
-          <h3><span data-lang="en">Up to 16 Players</span><span data-lang="ru">До 16 игроков</span></h3>
-          <p><span data-lang="en">1 host and up to 15 guests in a single room with TLS-encrypted direct connections and one-click <code>qccoop://</code> invite links.</span><span data-lang="ru">Хост и до 15 гостей в одной комнате с шифрованием TLS и быстрыми приглашениями <code>qccoop://</code>.</span></p>
+          <h3><span data-lang="en">6 Characters &amp; 16 Colors</span><span data-lang="ru">6 персонажей и 16 цветов</span></h3>
+          <p><span data-lang="en">Switch live in <strong>F8</strong> between <strong>Farmer</strong>, <strong>Gnome</strong>, <strong>Scarecrow</strong>, <strong>Mini-Bot</strong>, <strong>Sprout</strong>, and <strong>Beekeeper</strong> in any of 16 colors (+ Auto), with matching first-person spheres and held tools.</span><span data-lang="ru">Переключайтесь прямо в игре через <strong>F8</strong> между <strong>Фермером</strong>, <strong>Гномом</strong>, <strong>Пугалом</strong>, <strong>Мини-ботом</strong>, <strong>Ростком</strong> и <strong>Пчеловодом</strong> в любом из 16 цветов (+ Auto) с инструментами и сферами от 1-го лица.</span></p>
         </div>
         <div class="card">
-          <h3><span data-lang="en">Full Team Farm Sync</span><span data-lang="ru">Полная синхронизация фермы</span></h3>
-          <p><span data-lang="en">Synced fields, planted and loose carrots, all tools (hands, fork, rake, vacuum, grenade launcher, boomerang, air strike, beacon), gates, sell points, boxes, robots, keys, mandragoras, teleports, and upgrades.</span><span data-lang="ru">Синхронизируются поля, морковь, все инструменты (руки, вилы, грабли, пылесос, гранатомёт, бумеранг, авиаудар, маяк), ворота, пункты продажи, ящики, роботы, ключи, мандрагоры, телепорты и улучшения.</span></p>
+          <h3><span data-lang="en">Full World &amp; Robot Sync</span><span data-lang="ru">Полная синхронизация мира и роботов</span></h3>
+          <p><span data-lang="en">Synced fields, carrots (ACK-delta), all tools, explosive carrots, elevators &amp; hatches, doors, safes + code, fountains + timed buffs, targets + golden skin, coin piles, cats, chests, collectables, props, propeller boxes, energy balls, replant lever, and full robot visuals/audio/petting.</span><span data-lang="ru">Поля, морковь (ACK-дельта), инструменты, взрывные морковки, лифты и люки, двери, сейфы и код, фонтаны и баффы, мишени (и золотой скин), кучки монет, коты, сундуки, коллекционки, пропы, коробки пропеллеров, энергошары, рычаг пересадки и полная визуал/звук-синхронизация роботов.</span></p>
         </div>
         <div class="card">
-          <h3><span data-lang="en">Avatars &amp; First-Person Spheres</span><span data-lang="ru">Аватары и сферы от 1-го лица</span></h3>
-          <p><span data-lang="en">Players appear as colorful farmers in bucket hats with black boots, white spheres for hands, and held tools. Matching white spheres render in first-person view.</span><span data-lang="ru">Игроки видны как фермеры в панамах со своим цветом, чёрными ботинками, белыми сферами вместо кистей и инструментом в руках. От первого лица отображаются такие же сферы.</span></p>
+          <h3><span data-lang="en">Chat, Map, Pings &amp; Stats</span><span data-lang="ru">Чат, карта, метки и статистика</span></h3>
+          <p><span data-lang="en">Text chat (<strong>Enter</strong>) &amp; quick chat (<strong>F6</strong>) with overhead bubbles, 50m player nicknames (Steam or custom) &amp; ping, host <strong>Kick</strong>, teammates &amp; waypoints on the map, <strong>MMB</strong> pings / <strong>Shift+MMB</strong> waypoints, and <strong>F10</strong> team stats.</span><span data-lang="ru">Текстовый (<strong>Enter</strong>) и быстрый чат (<strong>F6</strong>) с облачками над головой, ники до 50 м (Steam или свой) и пинг, <strong>Kick</strong> у хоста, игроки и вейпоинты на карте, пинги на <strong>СКМ</strong> / вейпоинт <strong>Shift+СКМ</strong> и статистика (<strong>F10</strong>).</span></p>
+        </div>
+        <div class="card">
+          <h3><span data-lang="en">Anti-Pause &amp; Co-op Physics</span><span data-lang="ru">Анти-пауза и физика коопа</span></h3>
+          <p><span data-lang="en">Opening the pause menu or Alt-Tabbing never freezes the world for teammates while connected; controls lock safely when typing. Includes guest explosion knockback, body box-pushing, and shared hand-pull progress.</span><span data-lang="ru">Меню паузы и Alt-Tab не замораживают мир для остальных при сетевой игре, а ввод в чат/F8 безопасно блокирует ходьбу. Есть отбрасывание от чужих взрывов, толкание коробок телом и совместное вытягивание моркови.</span></p>
         </div>
         <div class="card">
           <h3><span data-lang="en">Private Backpacks, Shared Coins</span><span data-lang="ru">Личный рюкзак и общий баланс</span></h3>
-          <p><span data-lang="en">Every player carries their own harvest and sells it at any unlocked sell point — coins go into the shared team balance, and progress saves in the host's co-op profile.</span><span data-lang="ru">Каждый носит урожай в своём рюкзаке и продаёт в открытом пункте продажи — монеты идут в общий баланс, а прогресс сохраняется у хоста.</span></p>
+          <p><span data-lang="en">Every player carries their own harvest and sells it at any unlocked sell point with synced sale VFX — coins go into the shared team balance, and progress saves in the host's co-op profile.</span><span data-lang="ru">Каждый носит урожай в своём рюкзаке и продаёт в открытом пункте продажи с общим визуалом — монеты идут в общий баланс, а прогресс сохраняется у хоста.</span></p>
         </div>
         <div class="card">
-          <h3><span data-lang="en">Isolated Co-op Saves</span><span data-lang="ru">Изолированные сохранения</span></h3>
-          <p><span data-lang="en">Co-op saves live in a separate folder and never overwrite your single-player progress. Guests automatically join in a clean temporary world.</span><span data-lang="ru">Кооперативные профили хранятся отдельно и не трогают одиночные сохранения. Гости автоматически заходят во временный синхронизированный мир.</span></p>
-        </div>
-        <div class="card">
-          <h3><span data-lang="en">Reconnect &amp; Team Tools</span><span data-lang="ru">Переподключение и метки</span></h3>
-          <p><span data-lang="en">2-minute reconnect lease preserves slot, score, and backpack. Includes <strong>F10</strong> position ping, field progress waypoints, and a shared carrot bed.</span><span data-lang="ru">2-минутное окно переподключения сохраняет слот, счёт и рюкзак. Есть метка позиции на <strong>F10</strong>, отчёт по полям и общая грядка.</span></p>
+          <h3><span data-lang="en">Isolated Saves &amp; Auto-Updates</span><span data-lang="ru">Изолированные сейвы и обновления</span></h3>
+          <p><span data-lang="en">Separate co-op profiles never touch single-player saves. Includes 2-minute reconnect lease, in-game update notice, one-click <code>Update.bat</code>, prebuilt DLL support, and <code>Collect-Logs.bat</code> for troubleshooting.</span><span data-lang="ru">Кооп-профили не затрагивают одиночные сохранения. Есть 2-минутное переподключение, проверка обновлений в игре, <code>Update.bat</code>, поддержка готовой DLL и <code>Collect-Logs.bat</code> для сбора логов.</span></p>
         </div>
       </div>
     </section>
@@ -581,24 +581,24 @@
       <div class="steps">
         <div class="step">
           <strong>1.</strong>
-          <span data-lang="en">Install <strong>.NET SDK 8+</strong> (required for first-time setup and automatic interop generation) and make sure <em>Quadrillion Carrots</em> (<strong>Build 27146853</strong>) has been launched at least once, then close it.</span>
-          <span data-lang="ru">Установите <strong>.NET SDK 8+</strong> (нужен для генерации interop и сборки плагина) и убедитесь, что <em>Quadrillion Carrots</em> (<strong>Build 27146853</strong>) хотя бы раз запускалась, затем закройте игру.</span>
+          <span data-lang="en">Install <strong>.NET SDK 8+</strong> (required for first-time interop setup and building from source; releases with a bundled <code>prebuilt\QuadrillionCarrotsCoop.dll</code> do not require SDK for updates) and make sure <em>Quadrillion Carrots</em> (<strong>Build 27146853</strong>) has been launched once, then close it.</span>
+          <span data-lang="ru">Установите <strong>.NET SDK 8+</strong> (нужен для первичной генерации interop и сборки из исходников; релизы с готовой <code>prebuilt\QuadrillionCarrotsCoop.dll</code> обновляются без SDK) и убедитесь, что <em>Quadrillion Carrots</em> (<strong>Build 27146853</strong>) хотя бы раз запускалась, затем закройте игру.</span>
         </div>
         <div class="step">
           <strong>2.</strong>
-          <span data-lang="en">Download the release archive and extract the <code>QuadrillionCarrotsCoop</code> folder next to <code>Quadrillion_Carrots.exe</code>.</span>
+          <span data-lang="en">Download the latest release archive and extract the <code>QuadrillionCarrotsCoop</code> folder next to <code>Quadrillion_Carrots.exe</code>.</span>
           <span data-lang="ru">Скачайте архив релиза и распакуйте папку <code>QuadrillionCarrotsCoop</code> прямо в папку с игрой (рядом с <code>Quadrillion_Carrots.exe</code>).</span>
         </div>
         <div class="step">
           <strong>3.</strong>
           <span data-lang="en">Double-click <code>Install.bat</code> inside <code>QuadrillionCarrotsCoop</code> (or run in PowerShell):</span>
           <span data-lang="ru">Запустите двойным кликом <code>Install.bat</code> внутри папки <code>QuadrillionCarrotsCoop</code> (или выполните в PowerShell):</span>
-          <pre><code>powershell -NoProfile -ExecutionPolicy Bypass -File .\QuadrillionCarrotsCoop\Install.ps1</code></pre>
+          <pre><code>powershell -NoProfile -ExecutionPolicy Bypass -File .\QuadrillionCarrotsCoop\scripts\Install.ps1</code></pre>
         </div>
         <div class="step">
           <strong>4.</strong>
-          <span data-lang="en"><strong>Host:</strong> double-click <code>Host-LAN.bat</code> (offline/LAN) or <code>Host-Internet.bat</code> (Internet with UPnP), load your world, press <strong>F8 → Copy invite link</strong>.<br><strong>Guest:</strong> double-click <code>Guest-LAN.bat</code> or <code>Guest-Internet.bat</code>, press <strong>F8 → Paste invite link → Join room</strong>, and load the same world.</span>
-          <span data-lang="ru"><strong>Хост:</strong> запустите <code>Host-LAN.bat</code> (оффлайн/локальная сеть) или <code>Host-Internet.bat</code> (интернет с UPnP), загрузите мир, нажмите <strong>F8 → Copy invite link</strong>.<br><strong>Гость:</strong> запустите <code>Guest-LAN.bat</code> или <code>Guest-Internet.bat</code>, нажмите <strong>F8 → Paste invite link → Join room</strong> и загрузите ту же сцену.</span>
+          <span data-lang="en"><strong>Steam P2P (easiest):</strong> everyone runs <code>Play-Steam.bat</code> with Steam open. Host loads world → <strong>F8 → Host room → Invite Steam</strong> (or copy link). Friends press <strong>F7</strong> on the banner or accept the Steam Rich Presence invite.<br><strong>No-Steam LAN / Internet:</strong> Host runs <code>Host-LAN.bat</code> or <code>Host-Internet.bat</code> (<strong>F8 → Copy invite link</strong>); Guest runs <code>Guest-LAN.bat</code> or <code>Guest-Internet.bat</code> (<strong>F8 → Paste invite link → Join room</strong>).</span>
+          <span data-lang="ru"><strong>Через Steam P2P (проще всего):</strong> все запускают <code>Play-Steam.bat</code> при открытом Steam. Хост загружает мир → <strong>F8 → Host room → Invite Steam</strong> (или копирует ссылку). Друзья жмут <strong>F7</strong> или принимают приглашение в Steam (Rich Presence).<br><strong>Без Steam (LAN / Интернет):</strong> Хост запускает <code>Host-LAN.bat</code> или <code>Host-Internet.bat</code> (<strong>F8 → Copy invite link</strong>); Гость — <code>Guest-LAN.bat</code> или <code>Guest-Internet.bat</code> (<strong>F8 → Paste invite link → Join room</strong>).</span>
         </div>
       </div>
 
@@ -616,11 +616,27 @@
         <tbody>
           <tr>
             <td><strong>F8</strong></td>
-            <td><span data-lang="en">Open / close the co-op room panel (main menu &amp; pause menu)</span><span data-lang="ru">Открыть / закрыть панель кооператива (в главном меню и в паузе)</span></td>
+            <td><span data-lang="en">Open / close the co-op panel (room controls, character skin, avatar color, nickname, player list &amp; Kick)</span><span data-lang="ru">Открыть / закрыть панель кооператива (комната, выбор персонажа, цвет, никнейм, игроки и Kick)</span></td>
+          </tr>
+          <tr>
+            <td><strong>F7</strong></td>
+            <td><span data-lang="en">One-click join a Steam friend hosting a room (when the Steam host banner appears)</span><span data-lang="ru">Быстрый вход к другу в Steam, который хостит комнату (при появлении баннера)</span></td>
+          </tr>
+          <tr>
+            <td><strong>Enter</strong></td>
+            <td><span data-lang="en">Open text chat (Enter sends, Esc cancels; movement locks while typing)</span><span data-lang="ru">Открыть текстовый чат (Enter — отправить, Esc — отмена; ходьба блокируется во время ввода)</span></td>
+          </tr>
+          <tr>
+            <td><strong>F6</strong></td>
+            <td><span data-lang="en">Quick chat menu (keys 1–6 send phrases with overhead bubbles)</span><span data-lang="ru">Быстрый чат (клавиши 1–6 отправляют фразы с облачком над головой)</span></td>
+          </tr>
+          <tr>
+            <td><strong>Middle Click</strong></td>
+            <td><span data-lang="en">Drop a temporary ping marker where you are looking (with distance); <strong>Shift + Middle Click</strong> sets a persistent waypoint on the map</span><span data-lang="ru">Поставить временный пинг в точку прицела (с дистанцией); <strong>Shift + СКМ</strong> — постоянный вейпоинт на карте</span></td>
           </tr>
           <tr>
             <td><strong>F10</strong></td>
-            <td><span data-lang="en">Ping your current position for the team (20 seconds)</span><span data-lang="ru">Поставить командную метку на вашей позиции (20 секунд)</span></td>
+            <td><span data-lang="en">Toggle Team Statistics overlay (This Session → All Time → Hide)</span><span data-lang="ru">Показать / переключить статистику команды (За сессию → За всё время → Скрыть)</span></td>
           </tr>
           <tr>
             <td><strong>F9</strong></td>
@@ -643,13 +659,13 @@
         <ul style="margin:0;padding-left:20px;color:var(--muted);">
           <li>
             <strong style="color:var(--text);">ChatGPT 6.2 Astra</strong> —
-            <span data-lang="en">developed almost the entire mod: TLS/TCP transport, room &amp; reconnect system, full team farm synchronization, tools, carrots, actors, avatars, and UI.</span>
-            <span data-lang="ru">разработал почти весь мод: сетевой транспорт TLS/TCP, комнаты и переподключение, полную синхронизацию командной фермы, инструментов, корнеплодов, акторов, аватаров и UI.</span>
+            <span data-lang="en">developed the core mod foundation: TLS/TCP transport, room &amp; reconnect system, core team farm synchronization, tools, carrots, actors, base avatar, and UI.</span>
+            <span data-lang="ru">разработал базовую основу мода: сетевой транспорт TLS/TCP, комнаты и переподключение, базовую синхронизацию командной фермы, инструментов, корнеплодов, акторов, аватара и UI.</span>
           </li>
           <li style="margin-top:6px;">
             <strong style="color:var(--text);">Gemini 4 Neon</strong> —
-            <span data-lang="en">finished the mod (unified spheres for first- and third-person hands, removed the desyncing legacy profile-join flow, added Windows <code>.bat</code> launchers and UPnP Internet hosting) and created this GitHub Pages site.</span>
-            <span data-lang="ru">доделал мод (единые сферы для первого и третьего лица, убрал устаревший вход с рассинхронизацией миров, добавил <code>.bat</code>-лаунчеры и UPnP для интернета) и создал эту страницу для GitHub Pages.</span>
+            <span data-lang="en">expanded and polished the mod: QCC 16–18 protocol, ACK-delta loose carrot sync, explosion pooling &amp; FPS optimizations, Steam P2P relay (Spacewar 480) &amp; live Rich Presence invites, anti-pause, full-game world &amp; robot sync, 6 custom character skins &amp; color picker, chat/map/pings/stats/kick/50m nicknames, Windows <code>.bat</code> launchers, <code>Update.bat</code>, <code>Collect-Logs.bat</code>, and this GitHub Pages site.</span>
+            <span data-lang="ru">расширил и довёл мод до версии 1.0.15: протокол QCC 16–18, ACK-дельта лежащей моркови, пулы и оптимизации FPS, Steam P2P (Spacewar 480) и Rich Presence, анти-пауза, полная синхронизация объектов мира и роботов, 6 скинов персонажей и выбор цвета, чат/карта/метки/статистика/кик/ники до 50 м, <code>.bat</code>-лаунчеры, <code>Update.bat</code>, <code>Collect-Logs.bat</code> и этот сайт для GitHub Pages.</span>
           </li>
         </ul>
       </div>
